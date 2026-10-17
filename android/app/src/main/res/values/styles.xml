@@ -7,7 +7,7 @@
     </style>
     <style name="Theme.MVGarage.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/mv_black</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_mv_garage</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
         <item name="postSplashScreenTheme">@style/Theme.MVGarage</item>
     </style>
 </resources>
