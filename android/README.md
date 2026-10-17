@@ -50,3 +50,6 @@ cd ~/MV-garage/android
 ```
 Then rerun the app in Android Studio to see the branded launch. The first system
 splash is a short OS-managed phase; the app intro is a separate Compose animation.
+
+## Brand asset provenance
+Original `mvsoftware_logo.png` is copied byte-for-byte from `Michal00CZ/mv_fitness_app/assets/branding/mvsoftware-logo.png` (Git blob SHA `e08130c20fcd4531076ccaa95e940b9665181443`). `BrandIntro.kt` ports the Flutter 3200 ms sequence from `lib/core/presentation/mvsoftware_intro.dart`. This replaces the temporary MV typographic placeholder. The separate Android OS splash still uses the simplified MV Garage adaptive-icon vector.
