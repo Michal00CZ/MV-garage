@@ -11,5 +11,11 @@ data class VehicleEntity(
     val make: String = "",
     val model: String = "",
     val odometerKm: Long = 0,
-    val isPrimary: Boolean = false
+    val isPrimary: Boolean = false,
+    val licensePlate: String = "",
+    val vin: String = "",
+    val productionYear: Int? = null,
+    val engine: String = "",
+    val fuelType: String = "",
+    val notes: String = ""
 )

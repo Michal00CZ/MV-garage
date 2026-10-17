@@ -16,6 +16,19 @@ class GarageViewModel(private val repository: VehicleRepository) : ViewModel() {
     fun addVehicle(name: String, make: String, model: String) {
         viewModelScope.launch { repository.addFirstVehicle(name, make, model) }
     }
+
+    fun saveVehicle(
+        id: String, name: String, make: String, model: String,
+        plate: String, vin: String, year: Int?, engine: String, fuel: String,
+        kilometers: Long, notes: String, onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val ok = repository.updateDetails(
+                id, name, make, model, plate, vin, year, engine, fuel, kilometers, notes
+            )
+            onResult(ok)
+        }
+    }
 }
 
 class GarageViewModelFactory(private val repository: VehicleRepository) : ViewModelProvider.Factory {
