@@ -1,6 +1,8 @@
 package cz.mvsoftware.mvgarage
 
 import android.os.Bundle
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.ui.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -24,12 +26,23 @@ import cz.mvsoftware.mvgarage.data.VehicleRepository
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         val db = Room.databaseBuilder(applicationContext, GarageDatabase::class.java, "mvgarage.db").build()
         val factory = GarageViewModelFactory(VehicleRepository(db.vehicleDao()))
         setContent {
             val vm: GarageViewModel = viewModel(factory = factory)
-            MaterialTheme {
+            var intro by remember { mutableStateOf(true) }
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Color(0xFFE83A32),
+                background = Color(0xFF080808),
+                surface = Color(0xFF171717),
+                onBackground = Color(0xFFF4F4F4),
+                onSurface = Color(0xFFF4F4F4)
+            )) {
+                if (intro) {
+                    BrandIntro(onDone = { intro = false })
+                } else {
                 val nav = rememberNavController()
                 NavHost(navController = nav, startDestination = "garage") {
                     composable("garage") { GarageScreen(vm, onOpen = { nav.navigate("vehicle/$it") }) }
@@ -40,6 +53,7 @@ class MainActivity : ComponentActivity() {
                             nav.popBackStack()
                         }
                     }
+                }
                 }
             }
         }
