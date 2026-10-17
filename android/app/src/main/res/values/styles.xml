@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.MVGarage" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/mv_black</item>
+        <item name="android:statusBarColor">@color/mv_black</item>
+        <item name="android:navigationBarColor">@color/mv_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="Theme.MVGarage.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/mv_black</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_mv_garage</item>
+        <item name="postSplashScreenTheme">@style/Theme.MVGarage</item>
+    </style>
+</resources>
