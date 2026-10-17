@@ -1,0 +1,10 @@
+<resources>
+    <!-- Android 12+ platform splash overrides: no app icon before MV Software intro. -->
+    <style name="Theme.MVGarage.Starting" parent="Theme.SplashScreen">
+        <item name="android:windowSplashScreenBackground">@color/mv_black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+        <item name="windowSplashScreenBackground">@color/mv_black</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+        <item name="postSplashScreenTheme">@style/Theme.MVGarage</item>
+    </style>
+</resources>
