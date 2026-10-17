@@ -32,3 +32,21 @@ Po instalaci Android Studio (JDK 17, Android SDK 35):
 ## Architektura
 UI → ViewModel → Repository → Room. iOS bude separátní klient; PostgreSQL migrace
 ve `../database/` patří budoucímu self-hostovanému backendu, nikoliv přímo Room.
+
+
+## MV Software branding (0.3)
+The Android launch experience now uses the system splash (dark background and MV Garage
+vector icon) followed by a 3.2-second Compose MV Software brand introduction:
+black #080808, red #E83A32, logo fade/scale, red sweep line, tagline, fade out.
+The **original MV Software bitmap logo and the approved rendered MV Garage logo PNG
+are not yet committed**; the current vector app icon and intro lettering are
+programmatic approximations, not pixel-identical reproductions. Replace the brand
+artwork with approved source assets before final release.
+
+After `git pull`, build on macOS:
+```bash
+cd ~/MV-garage/android
+./gradlew clean assembleDebug
+```
+Then rerun the app in Android Studio to see the branded launch. The first system
+splash is a short OS-managed phase; the app intro is a separate Compose animation.
