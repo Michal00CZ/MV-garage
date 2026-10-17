@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.ui.graphics.Color
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -66,7 +67,7 @@ private fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var make by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("MV Garage", style = MaterialTheme.typography.headlineLarge)
         if (vehicles.isEmpty()) {
             Text("Přidej své první vozidlo – offline Free verze.")
@@ -96,16 +97,17 @@ private fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
 private fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit) {
     val vehicleFlow = remember(id) { vm.observeVehicle(id) }
     val vehicle by vehicleFlow.collectAsStateWithLifecycle(initialValue = null)
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = onBack) { Text("Zpět") }
-        Text("Detail vozidla", style = MaterialTheme.typography.headlineLarge)
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Zpět do garáže") }
+        Text("Detail vozidla", style = MaterialTheme.typography.headlineLarge, color = Color.White)
         val item = vehicle
         if (item == null) Text("Načítání vozidla…") else {
-            Text(item.name, style = MaterialTheme.typography.titleLarge)
-            Text("Značka: ${item.make}")
-            Text("Model: ${item.model}")
-            Text("Tachometr: ${item.odometerKm} km")
-            Text("Primární vozidlo")
+            Text(item.name, style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("Značka: ${item.make}", color = Color.White)
+            Text("Model: ${item.model}", color = Color.White)
+            Text("Tachometr: ${item.odometerKm} km", color = Color.White)
+            Text("Primární vozidlo", color = Color(0xFFE83A32))
         }
     }
 }
