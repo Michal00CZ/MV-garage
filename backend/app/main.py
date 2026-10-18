@@ -178,6 +178,9 @@ def health():
 
 @app.post("/auth/register", status_code=202)
 def register(data: RegisterInput):
+    if not (os.environ.get("SMTP_HOST") and os.environ.get("SMTP_FROM")
+            and os.environ.get("PUBLIC_VERIFY_URL", "").startswith("https://")):
+        raise HTTPException(503, "Ověřování e-mailu není nakonfigurováno")
     email = normalized_email(str(data.email))
     password_hash = hasher.hash(data.password)
     try:
@@ -257,6 +260,8 @@ def verify_email(data: VerifyInput):
 @app.post("/auth/login", response_model=SessionOutput)
 def login(data: LoginInput):
     email = normalized_email(str(data.email))
+    outcome = "invalid"
+    session = None
     with app.state.pool.connection() as conn:
         with conn.transaction():
             key = digest(email)
@@ -264,23 +269,34 @@ def login(data: LoginInput):
                 "SELECT locked_until FROM auth_login_throttle WHERE email_sha256=%s",
                 (key,)
             ).fetchone()
-            if state and state["locked_until"] and state["locked_until"] > datetime.now(timezone.utc):
-                raise HTTPException(429, "Příliš mnoho pokusů, zkuste to později")
-            row = conn.execute(
-                """SELECT a.id,c.password_hash,c.email_verified_at
-                     FROM accounts a JOIN account_password_credentials c
-                       ON c.account_id=a.id
-                    WHERE lower(btrim(a.email))=%s AND a.status='ACTIVE'
-                      AND a.deleted_at IS NULL""", (email,)
-            ).fetchone()
-            valid = hasher.verify(data.password, row["password_hash"] if row else DUMMY_HASH)
-            if not row or not valid:
-                failed_attempt(conn, email)
-                raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
-            if row["email_verified_at"] is None:
-                raise HTTPException(403, "Nejprve ověřte svůj e-mail")
-            conn.execute("DELETE FROM auth_login_throttle WHERE email_sha256=%s", (key,))
-            return issue_session(conn, row["id"])
+            now = datetime.now(timezone.utc)
+            if state and state["locked_until"] and state["locked_until"] > now:
+                outcome = "limited"
+            else:
+                row = conn.execute(
+                    """SELECT a.id,c.password_hash,c.email_verified_at
+                         FROM accounts a JOIN account_password_credentials c
+                           ON c.account_id=a.id
+                        WHERE lower(btrim(a.email))=%s AND a.status='ACTIVE'
+                          AND a.deleted_at IS NULL""", (email,)
+                ).fetchone()
+                valid = hasher.verify(data.password, row["password_hash"] if row else DUMMY_HASH)
+                if not row or not valid:
+                    failed_attempt(conn, email)
+                elif row["email_verified_at"] is None:
+                    outcome = "unverified"
+                else:
+                    conn.execute("DELETE FROM auth_login_throttle WHERE email_sha256=%s", (key,))
+                    session = issue_session(conn, row["id"])
+                    outcome = "success"
+    # Raise outside the DB transaction: failed_attempt must COMMIT on invalid login.
+    if outcome == "limited":
+        raise HTTPException(429, "Příliš mnoho pokusů, zkuste to později")
+    if outcome == "unverified":
+        raise HTTPException(403, "Nejprve ověřte svůj e-mail")
+    if session is None:
+        raise HTTPException(401, "Invalid credentials")
+    return session
 
 
 @app.get("/auth/me")
