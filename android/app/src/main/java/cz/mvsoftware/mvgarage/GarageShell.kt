@@ -169,7 +169,7 @@ private fun ActiveVehicleBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BoxWithConstraints(Modifier.weight(0.76f)) {
+            BoxWithConstraints(Modifier.widthIn(max = 200.dp)) {
                 val fieldWidth = maxWidth
                 Surface(
                     modifier = Modifier.fillMaxWidth()
@@ -221,7 +221,7 @@ private fun ActiveVehicleBar(
                 }
             }
             TextButton(
-                modifier = Modifier.weight(0.24f),
+                modifier = Modifier,
                 onClick = onGarage,
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
             ) {
