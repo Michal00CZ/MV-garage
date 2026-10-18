@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -276,8 +277,17 @@ private fun DockTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(symbol, fontSize = 21.sp, color = if (active) red else Color(0xFFB8B8B8),
-            fontWeight = FontWeight.Bold)
+        if (label == "Garáž") {
+            Icon(
+                painter = painterResource(R.drawable.ic_car_nav),
+                contentDescription = null,
+                tint = if (active) red else Color(0xFFB8B8B8),
+                modifier = Modifier.size(22.dp)
+            )
+        } else {
+            Text(symbol, fontSize = 21.sp, color = if (active) red else Color(0xFFB8B8B8),
+                fontWeight = FontWeight.Bold)
+        }
         Text(label, fontSize = 10.sp, color = if (active) Color.White else Color(0xFFA5A5A5),
             maxLines = 1)
     }
