@@ -1,0 +1,131 @@
+package cz.mvsoftware.mvgarage
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.flowOf
+
+private val accent = Color(0xFFE83A32)
+private val muted = Color(0xFFA4A4A4)
+private val surface = Color(0xFF1B1B1B)
+
+@Composable
+fun MorePage(onProfile: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Další", style = MaterialTheme.typography.headlineLarge)
+        Card(
+            onClick = onProfile,
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = surface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text("Můj profil", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(5.dp))
+                    Text("Host • Free", color = muted)
+                }
+                Text("›", color = accent, fontSize = 25.sp)
+            }
+        }
+        Text("Nastavení a další funkce budeme postupně doplňovat.",
+            color = muted)
+    }
+}
+
+@Composable
+fun AccountProfilePage(vm: GarageViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val vehicles by vm.vehicles.collectAsStateWithLifecycle()
+    val vehicle = vehicles.firstOrNull { it.isPrimary } ?: vehicles.firstOrNull()
+    val fuelEntries by (remember(vehicle?.id) {
+        vehicle?.id?.let(vm::observeFuel)
+    } ?: flowOf(emptyList())).collectAsStateWithLifecycle(initialValue = emptyList())
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp)
+    ) {
+        TextButton(onClick = onBack) { Text("← Zpět") }
+        Text("Můj profil", style = MaterialTheme.typography.headlineLarge)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = surface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Nepřihlášený uživatel",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold)
+                Text("Free • lokální režim", color = accent)
+                Text("Aplikace nyní uchovává data pouze v tomto telefonu.",
+                    color = muted)
+            }
+        }
+        Text("Moje data v telefonu", style = MaterialTheme.typography.titleMedium)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Vozidla: ${vehicles.size}")
+                Text("Tankování: ${fuelEntries.size}")
+                Text("Lokální databáze Room • aktivní", color = muted, fontSize = 12.sp)
+            }
+        }
+        Text("Zabezpečení a zálohování", style = MaterialTheme.typography.titleMedium)
+        Card(colors = CardDefaults.cardColors(containerColor = surface),
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Centrální synchronizace")
+                Text("Neaktivní – vyžaduje účet MV Garage a serverové přihlášení.",
+                    color = muted, fontSize = 12.sp)
+                HorizontalDivider(color = Color(0xFF303030))
+                Text("Google Drive záloha")
+                Text("Zatím není implementována. Data se nyní automaticky nezálohují na Drive.",
+                    color = muted, fontSize = 12.sp)
+            }
+        }
+        Text("Účet a předplatné", style = MaterialTheme.typography.titleMedium)
+        Card(colors = CardDefaults.cardColors(containerColor = surface),
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Free", color = accent, fontWeight = FontWeight.Bold)
+                Text("1 vozidlo • 1 řidič", color = muted)
+                HorizontalDivider(color = Color(0xFF303030))
+                Text("Premium", fontWeight = FontWeight.SemiBold)
+                Text("Až 10 vozidel • 5 řidičů celkem včetně vlastníka",
+                    color = muted, fontSize = 12.sp)
+                HorizontalDivider(color = Color(0xFF303030))
+                Text("Fleet", fontWeight = FontWeight.SemiBold)
+                Text("Počet vozidel podle tarifu • neomezeně řidičů",
+                    color = muted, fontSize = 12.sp)
+            }
+        }
+        OutlinedButton(
+            onClick = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Registrace a přihlášení – připravujeme")
+        }
+        Text("Přihlášení spustíme až po dokončení zabezpečeného serverového API. " +
+            "Aktuální lokální záznamy zůstávají zachované.",
+            color = muted, fontSize = 12.sp)
+    }
+}
