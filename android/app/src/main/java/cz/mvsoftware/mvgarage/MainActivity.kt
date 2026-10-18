@@ -95,22 +95,19 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
     val vehicleFlow = remember(id) { vm.observeVehicle(id) }
     val vehicle by vehicleFlow.collectAsStateWithLifecycle(initialValue = null)
     var editing by remember(id) { mutableStateOf(false) }
-    var addingFuel by remember(id) { mutableStateOf(false) }
-    BackHandler(onBack = { if (addingFuel) addingFuel = false else if (editing) editing = false else onBack() })
+    BackHandler(onBack = { if (editing) editing = false else onBack() })
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Button(onClick = { if (addingFuel) addingFuel = false else if (editing) editing = false else onBack() }) {
-            Text(if (editing || addingFuel) "Zrušit" else "← Zpět do garáže")
+        Button(onClick = { if (editing) editing = false else onBack() }) {
+            Text(if (editing) "Zrušit" else "← Zpět do garáže")
         }
         val item = vehicle
         if (item == null) {
             Text("Načítání vozidla…")
-        } else if (addingFuel) {
-            FuelEditor(item.id, vm, onSaved = { addingFuel = false })
         } else if (editing) {
             VehicleEditor(item, vm, onSaved = { editing = false })
         } else {
@@ -134,10 +131,6 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
             Button(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Upravit údaje vozidla")
             }
-            Button(onClick = { addingFuel = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("+ Přidat tankování")
-            }
-            FuelHistory(item.id, vm)
         }
     }
 }
