@@ -56,10 +56,13 @@ fun GarageShell(vm: GarageViewModel) {
     Scaffold(
         containerColor = Color(0xFF080808),
         topBar = {
-            if (!route.startsWith("fuel/") && !route.startsWith("vehicle/")) {
+            if (!route.startsWith("vehicle/")) {
                 ActiveVehicleBar(
                     vehicles = vehicles,
-                    selectedId = selectedVehicle?.id,
+                    selectedId = if (route.startsWith("fuel/")) {
+                        backStack?.arguments?.getString("id")
+                    } else selectedVehicle?.id,
+                    selectorEnabled = !route.startsWith("fuel/"),
                     onSelect = { selectedVehicleId = it },
                     onGarage = { openTab("garage") }
                 )
@@ -152,75 +155,77 @@ fun GarageShell(vm: GarageViewModel) {
 private fun ActiveVehicleBar(
     vehicles: List<VehicleEntity>,
     selectedId: String?,
+    selectorEnabled: Boolean,
     onSelect: (String) -> Unit,
     onGarage: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(selectorEnabled) { if (!selectorEnabled) expanded = false }
     val current = vehicles.firstOrNull { it.id == selectedId }
     Surface(color = Color(0xFF101010)) {
         Row(
             modifier = Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("AKTUÁLNÍ VOZIDLO", color = Color(0xFFA4A4A4),
-                    fontSize = 10.sp, letterSpacing = 1.5.sp)
-                Box {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                            .clickable(enabled = vehicles.isNotEmpty()) { expanded = true },
-                        color = Color(0xFF242424),
-                        shape = RoundedCornerShape(14.dp)
+            BoxWithConstraints(Modifier.weight(0.76f)) {
+                val fieldWidth = maxWidth
+                Surface(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable(enabled = selectorEnabled && vehicles.isNotEmpty()) {
+                            expanded = true
+                        },
+                    color = Color(0xFF242424),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        Modifier.height(42.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(current?.name ?: "Nejprve přidej vozidlo",
-                                    color = Color.White, fontWeight = FontWeight.SemiBold)
-                                if (current != null) {
-                                    val subtitle = listOf(current.make, current.model)
-                                        .filter { it.isNotBlank() }.joinToString(" ")
-                                    if (subtitle.isNotEmpty()) {
-                                        Text(subtitle, color = Color(0xFFAAAAAA), fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                            Text(if (vehicles.isEmpty()) "–" else "⌄",
-                                color = red, fontSize = 23.sp)
-                        }
+                        Text(
+                            current?.name ?: "Vyber vozidlo",
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            color = Color.White,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            if (selectorEnabled) "⌄" else "●",
+                            color = if (selectorEnabled) red else Color(0xFF888888),
+                            fontSize = if (selectorEnabled) 20.sp else 9.sp
+                        )
                     }
-                    DropdownMenu(
-                        expanded = expanded && vehicles.isNotEmpty(),
-                        onDismissRequest = { expanded = false }
-                    ) {
-                        vehicles.forEach { vehicle ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(vehicle.name)
-                                        Text(listOf(vehicle.make, vehicle.model)
-                                            .filter { it.isNotBlank() }.joinToString(" "),
-                                            fontSize = 11.sp, color = Color(0xFFA4A4A4))
-                                    }
-                                },
-                                leadingIcon = {
-                                    if (vehicle.id == selectedId) Text("✓", color = red)
-                                },
-                                onClick = {
-                                    onSelect(vehicle.id)
-                                    expanded = false
-                                }
-                            )
-                        }
+                }
+                DropdownMenu(
+                    expanded = expanded && selectorEnabled && vehicles.isNotEmpty(),
+                    onDismissRequest = { expanded = false },
+                    modifier = Modifier.width(fieldWidth)
+                        .background(Color(0xFF242424))
+                ) {
+                    vehicles.forEach { vehicle ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(vehicle.name, maxLines = 1, color = Color.White)
+                            },
+                            trailingIcon = {
+                                if (vehicle.id == selectedId) Text("✓", color = red)
+                            },
+                            onClick = {
+                                expanded = false
+                                onSelect(vehicle.id)
+                            }
+                        )
                     }
                 }
             }
-            TextButton(onClick = onGarage) {
-                Text("Garáž", color = red)
+            TextButton(
+                modifier = Modifier.weight(0.24f),
+                onClick = onGarage,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+            ) {
+                Text("Garáž", color = red, fontSize = 13.sp)
             }
         }
     }
