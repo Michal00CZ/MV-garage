@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import cz.mvsoftware.mvgarage.data.VehicleEntity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,7 +36,12 @@ fun GarageShell(vm: GarageViewModel) {
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route ?: "home"
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
-    val primaryVehicle = vehicles.firstOrNull { it.isPrimary } ?: vehicles.firstOrNull()
+    var selectedVehicleId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedVehicle = vehicles.firstOrNull { it.id == selectedVehicleId }
+        ?: vehicles.firstOrNull { it.isPrimary } ?: vehicles.firstOrNull()
+    LaunchedEffect(selectedVehicle?.id) {
+        selectedVehicleId = selectedVehicle?.id
+    }
     var actionsOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = actionsOpen) { actionsOpen = false }
 
@@ -48,6 +55,16 @@ fun GarageShell(vm: GarageViewModel) {
 
     Scaffold(
         containerColor = Color(0xFF080808),
+        topBar = {
+            if (!route.startsWith("fuel/") && !route.startsWith("vehicle/")) {
+                ActiveVehicleBar(
+                    vehicles = vehicles,
+                    selectedId = selectedVehicle?.id,
+                    onSelect = { selectedVehicleId = it },
+                    onGarage = { openTab("garage") }
+                )
+            }
+        },
         bottomBar = {
             NavigationDock(
                 selected = when {
@@ -65,7 +82,7 @@ fun GarageShell(vm: GarageViewModel) {
                 composable("home") {
                     HomePage(
                         vehicleCount = vehicles.size,
-                        vehicleName = primaryVehicle?.name,
+                        vehicleName = selectedVehicle?.name,
                         onGarage = { openTab("garage") },
                         onRecords = { openTab("records") }
                     )
@@ -74,7 +91,7 @@ fun GarageShell(vm: GarageViewModel) {
                     GarageScreen(vm, onOpen = { nav.navigate("vehicle/$it") })
                 }
                 composable("records") {
-                    RecordsPage(vm, primaryVehicle?.id, primaryVehicle?.name)
+                    RecordsPage(vm, selectedVehicle?.id, selectedVehicle?.name)
                 }
                 composable("more") { MorePage() }
                 composable(
@@ -111,21 +128,99 @@ fun GarageShell(vm: GarageViewModel) {
                     Text("Nový záznam", color = Color.White,
                         style = MaterialTheme.typography.titleMedium)
                     Button(
-                        enabled = primaryVehicle != null,
+                        enabled = selectedVehicle != null,
                         onClick = {
                             actionsOpen = false
-                            primaryVehicle?.let { nav.navigate("fuel/${it.id}") }
+                            selectedVehicle?.let { nav.navigate("fuel/${it.id}") }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
                     ) { Text("⛽  Tankování") }
-                    if (primaryVehicle == null) {
+                    if (selectedVehicle == null) {
                         Text("Nejdřív přidej vozidlo v Mojí garáži.",
                             color = Color(0xFFAAAAAA), fontSize = 12.sp)
                     }
                     Text("Další typy záznamů připravujeme.",
                         color = Color(0xFFAAAAAA), fontSize = 12.sp)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveVehicleBar(
+    vehicles: List<VehicleEntity>,
+    selectedId: String?,
+    onSelect: (String) -> Unit,
+    onGarage: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val current = vehicles.firstOrNull { it.id == selectedId }
+    Surface(color = Color(0xFF101010)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("AKTUÁLNÍ VOZIDLO", color = Color(0xFFA4A4A4),
+                    fontSize = 10.sp, letterSpacing = 1.5.sp)
+                Box {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                            .clickable(enabled = vehicles.isNotEmpty()) { expanded = true },
+                        color = Color(0xFF242424),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(current?.name ?: "Nejprve přidej vozidlo",
+                                    color = Color.White, fontWeight = FontWeight.SemiBold)
+                                if (current != null) {
+                                    val subtitle = listOf(current.make, current.model)
+                                        .filter { it.isNotBlank() }.joinToString(" ")
+                                    if (subtitle.isNotEmpty()) {
+                                        Text(subtitle, color = Color(0xFFAAAAAA), fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                            Text(if (vehicles.isEmpty()) "–" else "⌄",
+                                color = red, fontSize = 23.sp)
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = expanded && vehicles.isNotEmpty(),
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        vehicles.forEach { vehicle ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(vehicle.name)
+                                        Text(listOf(vehicle.make, vehicle.model)
+                                            .filter { it.isNotBlank() }.joinToString(" "),
+                                            fontSize = 11.sp, color = Color(0xFFA4A4A4))
+                                    }
+                                },
+                                leadingIcon = {
+                                    if (vehicle.id == selectedId) Text("✓", color = red)
+                                },
+                                onClick = {
+                                    onSelect(vehicle.id)
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            TextButton(onClick = onGarage) {
+                Text("Garáž", color = red)
             }
         }
     }
