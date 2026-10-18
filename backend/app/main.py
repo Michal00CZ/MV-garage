@@ -9,6 +9,9 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -23,6 +26,8 @@ from pwdlib import PasswordHash
 hasher = PasswordHash.recommended()
 DUMMY_HASH = hasher.hash("never-a-real-password")
 SESSION_LIFETIME = timedelta(days=7)
+VERIFY_LIFETIME = timedelta(minutes=30)
+MAX_FAILURES = 5
 
 
 @asynccontextmanager
@@ -54,6 +59,14 @@ class LoginInput(BaseModel):
     password: str
 
 
+class VerifyInput(BaseModel):
+    token: str = Field(min_length=20, max_length=256)
+
+
+class ResendInput(BaseModel):
+    email: EmailStr
+
+
 class SessionOutput(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -66,6 +79,67 @@ def normalized_email(email: str) -> str:
 
 def digest(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def send_verification(email: str, token: str) -> None:
+    """Use an authenticated SMTP service; never log a verification token."""
+    host = os.environ.get("SMTP_HOST")
+    sender = os.environ.get("SMTP_FROM")
+    public_url = os.environ.get("PUBLIC_VERIFY_URL")
+    if not host or not sender or not public_url or not public_url.startswith("https://"):
+        raise RuntimeError("SMTP_HOST, SMTP_FROM and HTTPS PUBLIC_VERIFY_URL required")
+    msg = EmailMessage()
+    msg["Subject"] = "MV Garage - ověření e-mailu"
+    msg["From"] = sender
+    msg["To"] = email
+    msg.set_content("Ověř svůj účet MV Garage pomocí odkazu:\\n" +
+                    public_url.rstrip("/") + "?token=" + token +
+                    "\\nOdkaz platí 30 minut.")
+    context = ssl.create_default_context()
+    with smtplib.SMTP_SSL(host, int(os.environ.get("SMTP_PORT", "465")),
+                          timeout=10, context=context) as smtp:
+        username = os.environ.get("SMTP_USER")
+        password = os.environ.get("SMTP_PASSWORD")
+        if username and password:
+            smtp.login(username, password)
+        smtp.send_message(msg)
+
+
+def issue_challenge(conn: psycopg.Connection, account_id: UUID) -> str:
+    token = secrets.token_urlsafe(40)
+    conn.execute(
+        "INSERT INTO auth_email_challenges(account_id,token_sha256,expires_at) "
+        "VALUES (%s,%s,now() + interval '30 minutes')",
+        (account_id, digest(token))
+    )
+    return token
+
+
+def failed_attempt(conn: psycopg.Connection, email: str) -> bool:
+    """Atomic rolling 15-minute window; returns True when login is blocked."""
+    key = digest(email)
+    row = conn.execute(
+        """INSERT INTO auth_login_throttle(email_sha256,attempts)
+           VALUES (%s,0) ON CONFLICT (email_sha256)
+           DO UPDATE SET email_sha256=EXCLUDED.email_sha256
+           RETURNING email_sha256""", (key,)
+    ).fetchone()
+    state = conn.execute(
+        "SELECT * FROM auth_login_throttle WHERE email_sha256=%s FOR UPDATE",
+        (key,)
+    ).fetchone()
+    now = datetime.now(timezone.utc)
+    if state["locked_until"] and state["locked_until"] > now:
+        return True
+    reset = (now - state["window_started_at"]) >= timedelta(minutes=15)
+    attempts = 1 if reset else state["attempts"] + 1
+    locked = now + timedelta(minutes=15) if attempts >= MAX_FAILURES else None
+    conn.execute(
+        """UPDATE auth_login_throttle SET attempts=%s,window_started_at=%s,
+           locked_until=%s WHERE email_sha256=%s""",
+        (attempts, now if reset else state["window_started_at"], locked, key)
+    )
+    return False
 
 
 def issue_session(conn: psycopg.Connection, account_id: UUID) -> SessionOutput:
@@ -102,7 +176,7 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/auth/register", response_model=SessionOutput, status_code=201)
+@app.post("/auth/register", status_code=202)
 def register(data: RegisterInput):
     email = normalized_email(str(data.email))
     password_hash = hasher.hash(data.password)
@@ -122,9 +196,62 @@ def register(data: RegisterInput):
                     "INSERT INTO account_auth_identities(provider,provider_subject,account_id) "
                     "VALUES ('EMAIL',%s,%s)", (email, account_id)
                 )
-                return issue_session(conn, account_id)
+                token = issue_challenge(conn, account_id)
     except psycopg.errors.UniqueViolation:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Account already exists")
+        # Do not disclose if an email address is already registered.
+        return {"detail": "Pokud je možné účet vytvořit, pošleme ověřovací e-mail."}
+    try:
+        send_verification(email, token)
+    except Exception:
+        # Existing unverified account is recoverable through /auth/resend-verification.
+        raise HTTPException(503, "Ověřovací e-mail se nepodařilo odeslat")
+    return {"detail": "Ověřovací odkaz byl odeslán e-mailem."}
+
+
+@app.post("/auth/resend-verification", status_code=202)
+def resend(data: ResendInput):
+    email = normalized_email(str(data.email))
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            # Prevent unbounded rapid resend for same account.
+            account = conn.execute(
+                """SELECT a.id FROM accounts a JOIN account_password_credentials c
+                   ON c.account_id=a.id WHERE lower(btrim(a.email))=%s
+                   AND c.email_verified_at IS NULL AND a.deleted_at IS NULL
+                   AND NOT EXISTS (
+                     SELECT 1 FROM auth_email_challenges h
+                     WHERE h.account_id=a.id AND h.created_at > now()-interval '2 minutes'
+                   )""", (email,)
+            ).fetchone()
+            token = issue_challenge(conn, account["id"]) if account else None
+    if token:
+        try:
+            send_verification(email, token)
+        except Exception:
+            raise HTTPException(503, "Ověřovací e-mail se nepodařilo odeslat")
+    return {"detail": "Pokud účet vyžaduje ověření, pošleme e-mail."}
+
+
+@app.post("/auth/verify-email", response_model=SessionOutput)
+def verify_email(data: VerifyInput):
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            challenge = conn.execute(
+                """SELECT id,account_id FROM auth_email_challenges
+                   WHERE token_sha256=%s AND consumed_at IS NULL
+                   AND expires_at > now() FOR UPDATE""", (digest(data.token),)
+            ).fetchone()
+            if not challenge:
+                raise HTTPException(400, "Odkaz vypršel nebo byl již použit")
+            conn.execute(
+                "UPDATE auth_email_challenges SET consumed_at=now() WHERE id=%s",
+                (challenge["id"],)
+            )
+            conn.execute(
+                "UPDATE account_password_credentials SET email_verified_at=now() "
+                "WHERE account_id=%s", (challenge["account_id"],)
+            )
+            return issue_session(conn, challenge["account_id"])
 
 
 @app.post("/auth/login", response_model=SessionOutput)
@@ -132,17 +259,27 @@ def login(data: LoginInput):
     email = normalized_email(str(data.email))
     with app.state.pool.connection() as conn:
         with conn.transaction():
+            key = digest(email)
+            state = conn.execute(
+                "SELECT locked_until FROM auth_login_throttle WHERE email_sha256=%s",
+                (key,)
+            ).fetchone()
+            if state and state["locked_until"] and state["locked_until"] > datetime.now(timezone.utc):
+                raise HTTPException(429, "Příliš mnoho pokusů, zkuste to později")
             row = conn.execute(
-                """SELECT a.id,c.password_hash
+                """SELECT a.id,c.password_hash,c.email_verified_at
                      FROM accounts a JOIN account_password_credentials c
                        ON c.account_id=a.id
                     WHERE lower(btrim(a.email))=%s AND a.status='ACTIVE'
                       AND a.deleted_at IS NULL""", (email,)
             ).fetchone()
-            # Uniform failure response; verify dummy hash if account absent.
             valid = hasher.verify(data.password, row["password_hash"] if row else DUMMY_HASH)
             if not row or not valid:
+                failed_attempt(conn, email)
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
+            if row["email_verified_at"] is None:
+                raise HTTPException(403, "Nejprve ověřte svůj e-mail")
+            conn.execute("DELETE FROM auth_login_throttle WHERE email_sha256=%s", (key,))
             return issue_session(conn, row["id"])
 
 
