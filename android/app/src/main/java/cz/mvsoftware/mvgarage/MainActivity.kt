@@ -29,14 +29,15 @@ import androidx.navigation.navArgument
 import androidx.room.Room
 import cz.mvsoftware.mvgarage.data.GarageDatabase
 import cz.mvsoftware.mvgarage.data.VehicleRepository
+import cz.mvsoftware.mvgarage.data.FuelRepository
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         val db = Room.databaseBuilder(applicationContext, GarageDatabase::class.java, "mvgarage.db")
-            .addMigrations(GarageDatabase.MIGRATION_1_2).build()
-        val factory = GarageViewModelFactory(VehicleRepository(db.vehicleDao()))
+            .addMigrations(GarageDatabase.MIGRATION_1_2, GarageDatabase.MIGRATION_2_3).build()
+        val factory = GarageViewModelFactory(VehicleRepository(db.vehicleDao()), FuelRepository(db.fuelDao(), db.vehicleDao()))
         setContent {
             val vm: GarageViewModel = viewModel(factory = factory)
             var intro by remember { mutableStateOf(true) }
@@ -104,19 +105,22 @@ private fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> U
     val vehicleFlow = remember(id) { vm.observeVehicle(id) }
     val vehicle by vehicleFlow.collectAsStateWithLifecycle(initialValue = null)
     var editing by remember(id) { mutableStateOf(false) }
-    BackHandler(onBack = { if (editing) editing = false else onBack() })
+    var addingFuel by remember(id) { mutableStateOf(false) }
+    BackHandler(onBack = { if (addingFuel) addingFuel = false else if (editing) editing = false else onBack() })
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Button(onClick = { if (editing) editing = false else onBack() }) {
-            Text(if (editing) "Zrušit úpravy" else "← Zpět do garáže")
+        Button(onClick = { if (addingFuel) addingFuel = false else if (editing) editing = false else onBack() }) {
+            Text(if (editing || addingFuel) "Zrušit" else "← Zpět do garáže")
         }
         val item = vehicle
         if (item == null) {
             Text("Načítání vozidla…")
+        } else if (addingFuel) {
+            FuelEditor(item.id, vm, onSaved = { addingFuel = false })
         } else if (editing) {
             VehicleEditor(item, vm, onSaved = { editing = false })
         } else {
@@ -140,6 +144,10 @@ private fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> U
             Button(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Upravit údaje vozidla")
             }
+            Button(onClick = { addingFuel = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("+ Přidat tankování")
+            }
+            FuelHistory(item.id, vm)
         }
     }
 }
