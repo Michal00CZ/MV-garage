@@ -61,32 +61,119 @@ class MainActivity : ComponentActivity() {
 @Composable
 internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
+    var showAdd by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var make by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("MV Garage", style = MaterialTheme.typography.headlineLarge)
-        if (vehicles.isEmpty()) {
-            Text("Přidej své první vozidlo – offline Free verze.")
-            OutlinedTextField(name, { name = it }, label = { Text("Název") })
-            OutlinedTextField(make, { make = it }, label = { Text("Značka") })
-            OutlinedTextField(model, { model = it }, label = { Text("Model") })
-            Button(enabled = name.isNotBlank(), onClick = { vm.addVehicle(name, make, model) }) {
-                Text("Přidat vozidlo")
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(vehicles, key = { it.id }) { vehicle ->
-                    Card(Modifier.fillMaxWidth().clickable { onOpen(vehicle.id) }) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(vehicle.name, style = MaterialTheme.typography.titleLarge)
-                            Text(listOf(vehicle.make, vehicle.model)
-                                .filter { it.isNotBlank() }.joinToString(" "))
+
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Moje garáž", style = MaterialTheme.typography.headlineLarge)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)
+        ) {
+            items(vehicles, key = { it.id }) { vehicle ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().height(110.dp)
+                        .clickable { onOpen(vehicle.id) },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF202020))
+                ) {
+                    Row(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(vehicle.name, style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                listOf(vehicle.make, vehicle.model)
+                                    .filter { it.isNotBlank() }.joinToString(" ")
+                                    .ifBlank { "Nezadáno" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFFB0B0B0),
+                                maxLines = 2
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                            Text(
+                                vehicle.licensePlate.ifBlank { "Bez SPZ" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            if (vehicle.isPrimary) {
+                                Spacer(Modifier.height(5.dp))
+                                Text("primární vozidlo",
+                                    color = Color(0xFFE83A32),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
             }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().height(110.dp)
+                        .clickable { showAdd = true },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF202020))
+                ) {
+                    Column(
+                        Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                    ) {
+                        Text("+", color = Color(0xFFE83A32),
+                            style = MaterialTheme.typography.headlineLarge)
+                        Text("Přidat auto do garáže", color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
         }
+    }
+
+    if (showAdd) {
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            title = { Text(if (vehicles.isEmpty()) "Přidat auto do garáže" else "Další vozidlo") },
+            text = {
+                if (vehicles.isNotEmpty()) {
+                    Text("Free verze zatím umožňuje jedno aktivní vozidlo. " +
+                        "Další vozidla budou dostupná s Premium.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(name, { name = it },
+                            label = { Text("Název") }, singleLine = true)
+                        OutlinedTextField(make, { make = it },
+                            label = { Text("Značka") }, singleLine = true)
+                        OutlinedTextField(model, { model = it },
+                            label = { Text("Model") }, singleLine = true)
+                    }
+                }
+            },
+            confirmButton = {
+                if (vehicles.isEmpty()) {
+                    TextButton(enabled = name.isNotBlank(), onClick = {
+                        vm.addVehicle(name, make, model)
+                        showAdd = false
+                    }) { Text("Přidat") }
+                } else {
+                    TextButton(onClick = { showAdd = false }) { Text("Rozumím") }
+                }
+            },
+            dismissButton = {
+                if (vehicles.isEmpty()) TextButton(onClick = { showAdd = false }) {
+                    Text("Zrušit")
+                }
+            }
+        )
     }
 }
 
