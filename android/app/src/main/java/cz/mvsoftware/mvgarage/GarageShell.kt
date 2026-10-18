@@ -73,6 +73,7 @@ fun GarageShell(vm: GarageViewModel) {
             NavigationDock(
                 selected = when {
                     route.startsWith("vehicle/") -> "garage"
+                    route == "profile" -> "more"
                     route.startsWith("fuel/") -> "records"
                     else -> route
                 },
@@ -97,7 +98,8 @@ fun GarageShell(vm: GarageViewModel) {
                 composable("records") {
                     RecordsPage(vm, selectedVehicle?.id, selectedVehicle?.name)
                 }
-                composable("more") { MorePage() }
+                composable("more") { MorePage(onProfile = { nav.navigate("profile") }) }
+                composable("profile") { AccountProfilePage(vm, onBack = { nav.popBackStack() }) }
                 composable(
                     "vehicle/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
@@ -344,18 +346,6 @@ private fun RecordsPage(vm: GarageViewModel, vehicleId: String?, name: String?) 
             Text(name.orEmpty(), color = Color(0xFFA4A4A4))
             FuelHistory(vehicleId, vm)
         }
-    }
-}
-
-@Composable
-private fun MorePage() {
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("Další", style = MaterialTheme.typography.headlineLarge)
-        Text("Nastavení, profil a další funkce budou dostupné v dalších verzích.",
-            color = Color(0xFFA4A4A4))
     }
 }
 
