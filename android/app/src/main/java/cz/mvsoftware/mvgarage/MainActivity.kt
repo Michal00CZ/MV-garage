@@ -51,17 +51,7 @@ class MainActivity : ComponentActivity() {
                 if (intro) {
                     BrandIntro(onDone = { intro = false })
                 } else {
-                val nav = rememberNavController()
-                NavHost(navController = nav, startDestination = "garage") {
-                    composable("garage") { GarageScreen(vm, onOpen = { nav.navigate("vehicle/$it") }) }
-                    composable("vehicle/{id}", arguments = listOf(
-                        navArgument("id") { type = NavType.StringType }
-                    )) { entry ->
-                        VehicleDetailScreen(vm, entry.arguments?.getString("id").orEmpty()) {
-                            nav.popBackStack()
-                        }
-                    }
-                }
+                GarageShell(vm)
                 }
             }
         }
@@ -69,7 +59,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
+internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
     var make by remember { mutableStateOf("") }
@@ -101,7 +91,7 @@ private fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit) {
+internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit) {
     val vehicleFlow = remember(id) { vm.observeVehicle(id) }
     val vehicle by vehicleFlow.collectAsStateWithLifecycle(initialValue = null)
     var editing by remember(id) { mutableStateOf(false) }
