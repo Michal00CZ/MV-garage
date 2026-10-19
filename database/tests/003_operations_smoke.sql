@@ -1,6 +1,6 @@
 -- MV Garage 003 integrity smoke test; execute after 001-003 on disposable DB.
 BEGIN;
-DO $
+DO $smoke_003_block$
 <<smoke_003>>
 DECLARE
  owner_id uuid := gen_random_uuid();
@@ -45,5 +45,5 @@ BEGIN
  EXCEPTION WHEN check_violation THEN NULL;
  END;
  RAISE NOTICE '003 smoke tests passed';
-END $$;
+END $smoke_003_block$;
 ROLLBACK;
