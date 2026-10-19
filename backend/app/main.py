@@ -436,9 +436,24 @@ def list_vehicles(user: dict = Depends(require_user)):
             """SELECT v.id,v.name,v.make,v.model,v.model_year,v.vin,
                       v.registration_plate,v.odometer_km,v.engine,v.fuel_type,
                       v.notes,v.is_primary,v.lifecycle_status,
-                      s.owner_can_interact,o.local_id
+                      (s.owner_can_interact AND (
+                         p.plan_code='FREE'
+                         OR (p.plan_code='PREMIUM' AND
+                             row_number() OVER (
+                                PARTITION BY v.owner_account_id
+                                ORDER BY (v.lifecycle_status='ACTIVE') DESC,
+                                         v.is_primary DESC,v.created_at ASC) <= 10)
+                         OR (p.plan_code='FLEET' AND
+                             row_number() OVER (
+                                PARTITION BY v.owner_account_id
+                                ORDER BY (v.lifecycle_status='ACTIVE') DESC,
+                                         v.is_primary DESC,v.created_at ASC)
+                                 <= COALESCE(fe.paid_vehicle_limit,0))
+                      )) AS owner_can_interact,o.local_id
                FROM vehicles v
                JOIN vehicle_effective_state s ON s.vehicle_id=v.id
+               JOIN account_effective_plan p ON p.account_id=v.owner_account_id
+               LEFT JOIN fleet_entitlements fe ON fe.account_id=v.owner_account_id
                LEFT JOIN vehicle_local_origins o ON o.vehicle_id=v.id
                  AND o.account_id=%s
                WHERE v.owner_account_id=%s AND v.deleted_at IS NULL
