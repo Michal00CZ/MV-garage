@@ -9,13 +9,19 @@ import cz.mvsoftware.mvgarage.data.FuelEntry
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository) : ViewModel() {
-    val vehicles = repository.vehicles.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
-    )
+    private val activeAccount = MutableStateFlow<String?>(null)
+    val vehicles = combine(repository.vehicles, activeAccount) { all, account ->
+        all.filter { it.syncAccount == null || (account != null && it.syncAccount == account) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun setVisibleAccount(email: String?) {
+        activeAccount.value = email
+    }
     fun observeVehicle(id: String) = repository.observeVehicle(id)
     suspend fun syncSnapshot() = repository.snapshot()
     suspend fun acceptRemote(account: String, remote: List<RemoteVehicle>) = repository.mergeRemote(account, remote)
