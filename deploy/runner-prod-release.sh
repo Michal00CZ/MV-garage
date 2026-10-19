@@ -29,8 +29,15 @@ done
 echo "Using PROD Compose configuration: $COMPOSE_FILE"
 # DEV must actually be running the exact image built for this revision.
 DEV_IMAGE=$(docker inspect -f '{{.Config.Image}}' mv-garage-api-dev)
-[[ "$DEV_IMAGE" == "mv-garage-api:$HEAD" ]] || {
-  echo "DEV image is not at $HEAD ($DEV_IMAGE)"; exit 1;
+# Deployment reuses its previous image when only deploy/docs files changed.
+# Compare actual backend trees before promoting a reused DEV image.
+IMAGE_SHA="${DEV_IMAGE#mv-garage-api:}"
+[[ "$DEV_IMAGE" == mv-garage-api:* && "$IMAGE_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+ echo "DEV image does not contain a pinned Git commit: $DEV_IMAGE"; exit 1;
+}
+git_repo cat-file -e "$IMAGE_SHA^{commit}" || { echo "DEV image Git commit unavailable"; exit 1; }
+git_repo diff --quiet "$IMAGE_SHA" "$HEAD" -- backend/ || {
+ echo "DEV backend image is stale versus HEAD"; exit 1;
 }
 [[ "$(cat "$DEV/deployed-commit")" == "$HEAD" ]] || {
  echo "DEV deployed-commit does not match"; exit 1;
