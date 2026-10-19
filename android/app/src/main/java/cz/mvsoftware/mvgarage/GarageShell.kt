@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import cz.mvsoftware.mvgarage.data.VehicleEntity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,9 +38,110 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route ?: "home"
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
+
+    val scope = rememberCoroutineScope()
+    var mergeChoices by remember { mutableStateOf<List<RemoteVehicle>?>(null) }
+    var syncError by remember { mutableStateOf<String?>(null) }
+    var syncing by remember { mutableStateOf(false) }
+    LaunchedEffect(auth.user?.email) {
+        val account = auth.user?.email ?: return@LaunchedEffect
+        syncing = true
+        try {
+            val local = vm.syncSnapshot()
+            val remote = auth.listRemoteVehicles()
+            val knownIds = remote.mapNotNull { it.localId }.toSet()
+            val pending = local.filter {
+                it.serverId == null && it.id !in knownIds &&
+                    (it.syncAccount == null || it.syncAccount == account)
+            }
+            when {
+                remote.isEmpty() && pending.isNotEmpty() -> {
+                    auth.importVehicles(pending)
+                    vm.acceptRemote(account, auth.listRemoteVehicles())
+                }
+                pending.isEmpty() -> vm.acceptRemote(account, remote)
+                else -> mergeChoices = remote
+            }
+        } catch (e: Exception) {
+            syncError = e.message ?: "Synchronizace se nezdařila. Lokální data jsou zachována."
+        } finally {
+            syncing = false
+        }
+    }
+    val choices = mergeChoices
+    if (choices != null) {
+        val account = auth.user?.email
+        val local = vehicles.filter {
+            it.serverId == null && (it.syncAccount == null || it.syncAccount == account)
+        }
+        var selection by remember(choices) {
+            mutableStateOf(choices.firstOrNull { it.isPrimary }?.serverId ?: choices.first().serverId)
+        }
+        AlertDialog(
+            onDismissRequest = { mergeChoices = null },
+            title = { Text("Vyber primární vozidlo") },
+            text = {
+                Column {
+                    Text("Všechna vozidla zůstanou zachována. Free zpřístupní pouze primární.")
+                    choices.forEach { vehicle ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(
+                                selected = selection == vehicle.serverId,
+                                onClick = { selection = vehicle.serverId }
+                            )
+                            Text(vehicle.name + " · účet")
+                        }
+                    }
+                    local.forEach { vehicle ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(
+                                selected = selection == "local:" + vehicle.id,
+                                onClick = { selection = "local:" + vehicle.id }
+                            )
+                            Text(vehicle.name + " · telefon")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    mergeChoices = null
+                    scope.launch {
+                        try {
+                            auth.importVehicles(local)
+                            val merged = auth.listRemoteVehicles()
+                            val target = if (selection.startsWith("local:")) {
+                                merged.firstOrNull {
+                                    it.localId == selection.removePrefix("local:")
+                                }?.serverId
+                            } else selection
+                            if (target == null) throw AuthFailure("Primární vozidlo nebylo nalezeno.")
+                            auth.choosePrimary(target)
+                            vm.acceptRemote(account ?: return@launch, auth.listRemoteVehicles())
+                        } catch (e: Exception) {
+                            syncError = e.message ?: "Synchronizace se nezdařila."
+                        }
+                    }
+                }) { Text("Synchronizovat") }
+            },
+            dismissButton = {
+                TextButton(onClick = { mergeChoices = null }) { Text("Později") }
+            }
+        )
+    }
+    if (syncError != null) {
+        AlertDialog(
+            onDismissRequest = { syncError = null },
+            title = { Text("Synchronizace se nezdařila") },
+            text = { Text(syncError.orEmpty()) },
+            confirmButton = { TextButton(onClick = { syncError = null }) { Text("OK") } }
+        )
+    }
+
     var selectedVehicleId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedVehicle = vehicles.firstOrNull { it.id == selectedVehicleId }
-        ?: vehicles.firstOrNull { it.isPrimary } ?: vehicles.firstOrNull()
+    val selectedVehicle = vehicles.firstOrNull { it.id == selectedVehicleId && it.canInteract }
+        ?: vehicles.firstOrNull { it.isPrimary && it.canInteract }
+        ?: vehicles.firstOrNull { it.canInteract }
     LaunchedEffect(selectedVehicle?.id) {
         selectedVehicleId = selectedVehicle?.id
     }
@@ -135,7 +237,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     Text("Nový záznam", color = Color.White,
                         style = MaterialTheme.typography.titleMedium)
                     Button(
-                        enabled = selectedVehicle != null,
+                        enabled = selectedVehicle?.canInteract == true,
                         onClick = {
                             actionsOpen = false
                             selectedVehicle?.let { nav.navigate("fuel/${it.id}") }
@@ -208,7 +310,7 @@ private fun ActiveVehicleBar(
                     modifier = Modifier.width(fieldWidth)
                         .background(Color(0xFF242424))
                 ) {
-                    vehicles.forEach { vehicle ->
+                    vehicles.filter { it.canInteract }.forEach { vehicle ->
                         DropdownMenuItem(
                             text = {
                                 Text(vehicle.name, maxLines = 1, color = Color.White)
