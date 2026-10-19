@@ -239,7 +239,7 @@ def register(data: RegisterInput):
     except Exception:
         # Existing unverified account is recoverable through /auth/resend-verification.
         raise HTTPException(503, "Ověřovací e-mail se nepodařilo odeslat")
-    return {"detail": "Ověřovací odkaz byl odeslán e-mailem."}
+    return {"detail": "Ověřovací kód byl odeslán e-mailem."}
 
 
 @app.post("/auth/resend-verification", status_code=202)
@@ -258,9 +258,9 @@ def resend(data: ResendInput):
                    )""", (email,)
             ).fetchone()
             code = issue_challenge(conn, account["id"]) if account else None
-    if token:
+    if code:
         try:
-            send_verification(email, token)
+            send_verification(email, code)
         except Exception:
             raise HTTPException(503, "Ověřovací e-mail se nepodařilo odeslat")
     return {"detail": "Pokud účet vyžaduje ověření, pošleme e-mail."}
