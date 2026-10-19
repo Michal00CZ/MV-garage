@@ -51,3 +51,7 @@ jobs:
           set -euo pipefail
           test "$(id -un)" = mvgactions
           sudo -n /usr/local/sbin/mv-garage-prod-release
+          # An unauthenticated vehicle listing must be rejected by the live PROD API.
+          code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://mvgarage-api.mvsoftware.cz/vehicles)
+          test "$code" = 401 || { echo "Unexpected /vehicles response: $code" >&2; exit 1; }
+          echo 'PROD vehicles endpoint authentication guard OK'
