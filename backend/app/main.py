@@ -92,9 +92,9 @@ def send_verification(email: str, token: str) -> None:
     msg["Subject"] = "MV Garage - ověření e-mailu"
     msg["From"] = sender
     msg["To"] = email
-    msg.set_content("Ověř svůj účet MV Garage pomocí odkazu:\\n" +
+    msg.set_content("Ověř svůj účet MV Garage pomocí odkazu:\n" +
                     public_url.rstrip("/") + "?token=" + token +
-                    "\\nOdkaz platí 30 minut.")
+                    "\nOdkaz platí 30 minut.")
     context = ssl.create_default_context()
     with smtplib.SMTP_SSL(host, int(os.environ.get("SMTP_PORT", "465")),
                           timeout=10, context=context) as smtp:
