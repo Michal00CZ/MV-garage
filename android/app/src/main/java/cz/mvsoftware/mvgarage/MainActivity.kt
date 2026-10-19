@@ -81,7 +81,7 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
             items(vehicles, key = { it.id }) { vehicle ->
                 Card(
                     modifier = Modifier.fillMaxWidth().height(110.dp)
-                        .clickable { onOpen(vehicle.id) },
+                        .clickable(enabled = vehicle.canInteract) { onOpen(vehicle.id) },
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF202020))
                 ) {
                     Row(
@@ -110,6 +110,9 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                                 color = Color.White,
                                 maxLines = 1
                             )
+                            if (!vehicle.canInteract) {
+                                Text("Uzamčeno · tarif", color = Color.Gray)
+                            }
                             if (vehicle.isPrimary) {
                                 Spacer(Modifier.height(5.dp))
                                 Text("primární vozidlo",
@@ -197,7 +200,7 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
         val item = vehicle
         if (item == null) {
             Text("Načítání vozidla…")
-        } else if (editing) {
+        } else if (editing && item.canInteract) {
             VehicleEditor(item, vm, onSaved = { editing = false })
         } else {
             Text("Detail vozidla", style = MaterialTheme.typography.headlineLarge)
@@ -217,7 +220,7 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
                     Text("Primární vozidlo", color = Color(0xFFE83A32))
                 }
             }
-            Button(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { editing = true }, enabled = item.canInteract, modifier = Modifier.fillMaxWidth()) {
                 Text("Upravit údaje vozidla")
             }
         }
