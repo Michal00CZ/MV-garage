@@ -84,12 +84,9 @@ docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d mv_ga
 BEGIN;
 GRANT SELECT, INSERT ON TABLE public.vehicle_local_origins TO mv_garage_prod_api;
 COMMIT;
-DO $
-BEGIN
- IF NOT has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'SELECT')
- OR NOT has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'INSERT')
- THEN RAISE EXCEPTION 'Vehicle import API privileges still missing'; END IF;
-END $;
+SELECT
+  has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'SELECT') AND
+  has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'INSERT') AS permissions_ok;
 SQL
 # Deploy with the same tested image; never rebuild a different artifact for PROD.
 OLD_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")

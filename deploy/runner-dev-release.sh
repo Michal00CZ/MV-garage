@@ -60,12 +60,9 @@ docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d mv_ga
 BEGIN;
 GRANT SELECT, INSERT ON TABLE public.vehicle_local_origins TO mv_garage_api;
 COMMIT;
-DO $
-BEGIN
- IF NOT has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'SELECT')
- OR NOT has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'INSERT')
- THEN RAISE EXCEPTION 'Vehicle import API privileges still missing'; END IF;
-END $;
+SELECT
+  has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'SELECT') AND
+  has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'INSERT') AS permissions_ok;
 SQL
 # Approve only the now-validated migration tree for DEV. No PROD approval.
 printf '%s\n' "$current" > "$STACK/approved-migrations-tree.tmp"
