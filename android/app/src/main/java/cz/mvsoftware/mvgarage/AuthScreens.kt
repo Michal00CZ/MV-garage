@@ -106,7 +106,7 @@ fun AuthPage(auth: AuthClient, onBack: () -> Unit) {
         if (feedback.isNotBlank())
             Text(feedback, color = if (error) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.primary)
-        Text("Lokální data a vozidla zůstávají v telefonu. Žádná automatická synchronizace.",
+        Text("Lokální data a vozidla zůstávají v telefonu. Po přihlášení proběhne automatická synchronizace vozidel.",
             style = MaterialTheme.typography.bodySmall)
     }
 }
