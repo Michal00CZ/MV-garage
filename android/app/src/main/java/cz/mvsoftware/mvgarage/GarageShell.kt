@@ -98,7 +98,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 composable("records") {
                     RecordsPage(vm, selectedVehicle?.id, selectedVehicle?.name)
                 }
-                composable("more") { MorePage(onProfile = { nav.navigate("profile") }) }
+                composable("more") { MorePage(auth, onProfile = { nav.navigate("profile") }) }
                 composable("profile") { AccountProfilePage(vm, auth, onBack = { nav.popBackStack() }, onAuth = { nav.navigate("auth") }) }
                 composable("auth") { AuthPage(auth, onBack = { nav.popBackStack() }) }
                 composable(

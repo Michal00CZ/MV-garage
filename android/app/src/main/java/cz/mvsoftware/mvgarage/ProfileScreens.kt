@@ -20,7 +20,7 @@ private val muted = Color(0xFFA4A4A4)
 private val surface = Color(0xFF1B1B1B)
 
 @Composable
-fun MorePage(onProfile: () -> Unit) {
+fun MorePage(auth: AuthClient, onProfile: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -38,7 +38,7 @@ fun MorePage(onProfile: () -> Unit) {
                 Column {
                     Text("Můj profil", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(5.dp))
-                    Text("Host • Free", color = muted)
+                    Text(if (auth.user == null) "Host • Free" else "Přihlášený účet • Free", color = muted)
                 }
                 Text("›", color = accent, fontSize = 25.sp)
             }

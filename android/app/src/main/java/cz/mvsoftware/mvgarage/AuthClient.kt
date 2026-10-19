@@ -86,7 +86,15 @@ class AuthClient(context: Context) {
     suspend fun restore() {
         val value = token() ?: return
         try { user = profile(value) }
-        catch (_: Exception) { prefs.edit().remove("session").apply(); user = null }
+        catch (e: AuthFailure) {
+            // Distinguish invalid credentials from temporary offline/server outages.
+            if (e.message == "Nesprávné přihlašovací údaje nebo neplatná relace.") {
+                prefs.edit().remove("session").apply()
+                user = null
+            }
+        } catch (_: Exception) {
+            // Connectivity or transient parsing failure must not discard the encrypted token.
+        }
     }
     private suspend fun profile(value: String): RemoteUser {
         val data = call("/auth/me", bearer = value)
