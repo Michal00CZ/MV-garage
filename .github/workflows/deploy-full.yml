@@ -1,0 +1,35 @@
+name: Deploy MV Garage DEV and PROD
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mv-garage-release
+  cancel-in-progress: false
+
+jobs:
+  dev:
+    runs-on: [self-hosted, linux, x64, mv-garage]
+    timeout-minutes: 20
+    steps:
+      - name: Deploy DEV and migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = mvgactions
+          sudo -n /usr/local/sbin/mv-garage-dev-release
+
+  prod:
+    needs: dev
+    runs-on: [self-hosted, linux, x64, mv-garage]
+    timeout-minutes: 20
+    steps:
+      - name: Promote verified DEV image and migration to PROD
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = mvgactions
+          sudo -n /usr/local/sbin/mv-garage-prod-release

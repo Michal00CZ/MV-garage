@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# PROD deployment after successful DEV deployment. Fixed root-owned entrypoint.
+set -Eeuo pipefail
+[[ $(id -u) == 0 ]] || exit 1
+exec 9>/run/lock/mv-garage-prod-release.lock
+flock -n 9 || { echo "Another PROD release is running"; exit 1; }
+REPO=/opt/mvserver/mv-garage
+PROD=/opt/mvserver/mv-garage-api-prod
+DEV=/opt/mvserver/mv-garage-api
+DB=mv_garage_prod
+CONTAINER=mv-garage-api-prod
+git_repo() { /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" "$@"; }
+[[ "$(git_repo branch --show-current)" == main ]] || exit 1
+git_repo diff --quiet && git_repo diff --cached --quiet || { echo "Uncommitted changes"; exit 1; }
+git_repo fetch -q origin main
+HEAD=$(git_repo rev-parse HEAD)
+[[ "$HEAD" == "$(git_repo rev-parse origin/main)" ]] || { echo "Sync not current"; exit 1; }
+[[ -f "$PROD/.env" && -f "$PROD/compose.yml" ]] || {
+  echo "PROD compose.yml/.env not verified; refusing guessed container configuration"; exit 1;
+}
+# DEV must actually be running the exact image built for this revision.
+DEV_IMAGE=$(docker inspect -f '{{.Config.Image}}' mv-garage-api-dev)
+[[ "$DEV_IMAGE" == "mv-garage-api:$HEAD" ]] || {
+  echo "DEV image is not at $HEAD ($DEV_IMAGE)"; exit 1;
+}
+[[ "$(cat "$DEV/deployed-commit")" == "$HEAD" ]] || {
+ echo "DEV deployed-commit does not match"; exit 1;
+}
+curl -fsS --max-time 10 http://10.10.10.10:8080/health | grep -q '"status":"ok"' || {
+ echo "DEV health failed"; exit 1;
+}
+dev_schema=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d mv_garage_dev \
+ -c "SELECT (to_regclass('public.vehicle_local_origins') IS NOT NULL) AND
+ (SELECT count(*)=4 FROM information_schema.columns WHERE table_schema='public'
+ AND table_name='vehicles' AND column_name IN ('odometer_km','engine','fuel_type','notes'))")
+[[ "$dev_schema" == t ]] || { echo "DEV schema 011 incomplete"; exit 1; }
+# Check PROD container name, expected compose ownership, and current migration.
+docker inspect "$CONTAINER" >/dev/null || { echo "PROD container not found"; exit 1; }
+service=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$CONTAINER")
+project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$CONTAINER")
+[[ "$service" != "<no value>" && "$project" != "<no value>" && -n "$service" && -n "$project" ]] || {
+ echo "PROD container not managed by Compose; manual configuration verification required"; exit 1;
+}
+# Fail if any future migration appears: this release supports 011 only.
+[[ "$(git_repo ls-tree -r --name-only HEAD database/migrations | tail -n 1)" ==  "database/migrations/011_vehicle_explicit_import.sql" ]] || {
+ echo "New or unexpected migrations; inspect first"; exit 1;
+}
+existing=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c  "SELECT to_regclass('public.auth_request_rate_limits') IS NOT NULL")
+[[ "$existing" == t ]] || { echo "PROD baseline missing"; exit 1; }
+columns=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c  "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name IN ('odometer_km','engine','fuel_type','notes')")
+origins=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c  "SELECT to_regclass('public.vehicle_local_origins') IS NOT NULL")
+if [[ "$columns" == 0 && "$origins" == f ]]; then
+  path="/opt/mvserver/backups/mv-garage/prod-release-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  install -d -m 700 /opt/mvserver/backups/mv-garage
+  docker exec mv-postgres-dev pg_dump -U mvpostgres -d "$DB" -Fc > "$path"
+  test -s "$path"
+  docker exec -i mv-postgres-dev pg_restore --list < "$path" >/dev/null
+  chmod 600 "$path"
+  echo "PROD backup verified: $path"
+  docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" < "$REPO/database/migrations/011_vehicle_explicit_import.sql"
+elif [[ "$columns" != 4 || "$origins" != t ]]; then
+  echo "Inconsistent PROD schema; refused"; exit 1
+fi
+# Deploy with the same tested image; never rebuild a different artifact for PROD.
+OLD_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")
+echo "Switching PROD from $OLD_IMAGE to $DEV_IMAGE"
+cd "$PROD"
+export MV_GARAGE_IMAGE="$DEV_IMAGE"
+# Verify actual Compose service exists before changing anything.
+docker compose config --services | grep -Fxq "$service" || {
+ echo "Container's Compose service missing from stack"; exit 1;
+}
+if ! docker compose up -d --no-build --no-deps "$service"; then
+  MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose up -d --no-build --no-deps "$service" || true
+  exit 1
+fi
+ok=0
+for _ in $(seq 1 20); do
+  image=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)
+  running=$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)
+  if [[ "$image" == "$DEV_IMAGE" && "$running" == true ]]; then
+    if curl -fsS --max-time 5 https://mvgarage-api.mvsoftware.cz/health | grep -q '"status":"ok"'; then
+      ok=1
+      break
+    fi
+  fi
+  sleep 3
+done
+if [[ "$ok" != 1 ]]; then
+  echo "PROD health failed, attempting image rollback" >&2
+  MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose up -d --no-build --no-deps "$service" || true
+  exit 1
+fi
+# Persist only after the health check passes.
+sed -i '/^MV_GARAGE_IMAGE=/d' "$PROD/.env"
+printf 'MV_GARAGE_IMAGE=%s\n' "$DEV_IMAGE" >> "$PROD/.env"
+chmod 600 "$PROD/.env"
+echo "PROD running $HEAD, health OK"
