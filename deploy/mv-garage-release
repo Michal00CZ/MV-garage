@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+REPO=/opt/mvserver/mv-garage
+STACK=/opt/mvserver/mv-garage-api
+SERVICE=mv-garage-deploy.service
+git_repo() { /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" "$@"; }
+case "${1:-status}" in
+  status)
+    printf 'Git HEAD: '; git_repo rev-parse --short HEAD
+    printf 'Deployed: '; cat "$STACK/deployed-commit" 2>/dev/null || echo unknown
+    printf 'Migration approval: '
+    current=$(git_repo rev-parse HEAD:database/migrations)
+    approved=$(cat "$STACK/approved-migrations-tree" 2>/dev/null || true)
+    [[ -n "$approved" && "$approved" == "$current" ]] && echo OK || echo PENDING
+    /usr/bin/systemctl is-active "$SERVICE" || true
+    ;;
+  deploy)
+    [[ $(id -u) -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
+    /usr/bin/systemctl start "$SERVICE"
+    /usr/bin/journalctl -u "$SERVICE" -n 14 --no-pager
+    ;;
+  approve-migrations)
+    [[ $(id -u) -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
+    echo 'This does NOT apply or verify SQL migrations.'
+    echo 'Only approve after backup, manual application and regression tests in the intended DB.'
+    read -r -p 'Type APPLIED-AND-TESTED to approve current Git migration tree: ' reply
+    [[ "$reply" == APPLIED-AND-TESTED ]] || exit 1
+    git_repo rev-parse HEAD:database/migrations > "$STACK/approved-migrations-tree.tmp"
+    chmod 600 "$STACK/approved-migrations-tree.tmp"
+    mv -f "$STACK/approved-migrations-tree.tmp" "$STACK/approved-migrations-tree"
+    echo 'Approved; run sudo mv-garage-release deploy.'
+    ;;
+  *) echo "Usage: mv-garage-release [status|deploy|approve-migrations]" >&2; exit 2;;
+esac

@@ -1,0 +1,25 @@
+name: Backend tests
+on:
+  push:
+    paths:
+      - 'backend/**'
+      - 'database/**'
+      - 'deploy/**'
+      - '.github/workflows/backend-tests.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'database/**'
+      - 'deploy/**'
+      - '.github/workflows/backend-tests.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements-dev.txt
+      - run: PYTHONPATH=backend python -m pytest backend/tests -q
+      - run: bash -n deploy/mv-garage-deploy.sh deploy/mv-garage-release deploy/install.sh
