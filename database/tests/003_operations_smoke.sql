@@ -1,6 +1,7 @@
 -- MV Garage 003 integrity smoke test; execute after 001-003 on disposable DB.
 BEGIN;
-DO $$
+DO $
+<<smoke_003>>
 DECLARE
  owner_id uuid := gen_random_uuid();
  driver_id uuid := gen_random_uuid();
@@ -24,7 +25,7 @@ BEGIN
     odometer_km,fuel_type,quantity,quantity_unit,price_per_unit,total_cost,is_full_tank)
  VALUES(vehicle_id,owner_id,now(),10500,'PETROL',30,'L',38.5,1155,true);
  -- Explicit alias avoids ambiguity with the local vehicle_id variable.
- SELECT count(*) INTO n FROM fuel_entries f WHERE f.vehicle_id = vehicle_id;
+ SELECT count(*) INTO n FROM fuel_entries f WHERE f.vehicle_id = smoke_003.vehicle_id;
  IF n <> 2 THEN RAISE EXCEPTION 'Expected two fuel entries in one shared vehicle ledger'; END IF;
  INSERT INTO odometer_readings(vehicle_id,created_by_account_id,recorded_at,odometer_km)
  VALUES(vehicle_id,owner_id,now(),10500);
