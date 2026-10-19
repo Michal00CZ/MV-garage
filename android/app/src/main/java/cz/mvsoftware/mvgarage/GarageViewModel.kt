@@ -17,6 +17,9 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
     )
     fun observeVehicle(id: String) = repository.observeVehicle(id)
+    suspend fun syncSnapshot() = repository.snapshot()
+    suspend fun acceptRemote(account: String, remote: List<RemoteVehicle>) = repository.mergeRemote(account, remote)
+    suspend fun primarySelected(account: String, serverId: String) = repository.selectPrimary(account, serverId)
     fun observeFuel(id: String): Flow<List<FuelEntry>> = fuel.observe(id)
     fun addFuel(id: String, date: LocalDate, km: Long, milliLiters: Long,
         cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit) {
