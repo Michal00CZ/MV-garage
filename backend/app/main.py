@@ -7,6 +7,7 @@ Do not expose publicly before adding rate limiting and email verification.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import secrets
 import smtplib
@@ -59,6 +60,11 @@ class LoginInput(BaseModel):
     password: str
 
 
+class VerifyCodeInput(BaseModel):
+    email: EmailStr
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
 class VerifyInput(BaseModel):
     token: str = Field(min_length=20, max_length=256)
 
@@ -81,20 +87,19 @@ def digest(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-def send_verification(email: str, token: str) -> None:
+def send_verification(email: str, code: str) -> None:
     """Use an authenticated SMTP service; never log a verification token."""
     host = os.environ.get("SMTP_HOST")
     sender = os.environ.get("SMTP_FROM")
-    public_url = os.environ.get("PUBLIC_VERIFY_URL")
-    if not host or not sender or not public_url or not public_url.startswith("https://"):
-        raise RuntimeError("SMTP_HOST, SMTP_FROM and HTTPS PUBLIC_VERIFY_URL required")
+    if not all((host, sender, os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD"))):
+        raise RuntimeError("SMTP credentials must be configured")
     msg = EmailMessage()
     msg["Subject"] = "MV Garage - ověření e-mailu"
     msg["From"] = sender
     msg["To"] = email
-    msg.set_content("Ověř svůj účet MV Garage pomocí odkazu:\n" +
-                    public_url.rstrip("/") + "?token=" + token +
-                    "\nOdkaz platí 30 minut.")
+    msg.set_content("Ověřovací kód pro MV Garage: " + code + "\n\n" +
+                    "Zadej ho v aplikaci. Platí 10 minut.\n" +
+                    "Pokud ses neregistroval, e-mail ignoruj.\n")
     context = ssl.create_default_context()
     with smtplib.SMTP_SSL(host, int(os.environ.get("SMTP_PORT", "465")),
                           timeout=10, context=context) as smtp:
@@ -105,14 +110,39 @@ def send_verification(email: str, token: str) -> None:
         smtp.send_message(msg)
 
 
+def otp_key() -> bytes:
+    raw = os.environ.get("OTP_HMAC_SECRET", "")
+    # 32 random bytes represented as 64 hex characters.
+    if len(raw) != 64:
+        raise RuntimeError("OTP_HMAC_SECRET must be 64 hex characters")
+    try:
+        return bytes.fromhex(raw)
+    except ValueError as exc:
+        raise RuntimeError("OTP_HMAC_SECRET is not valid hexadecimal") from exc
+
+
+def code_hmac(account_id: UUID, challenge_id: UUID, code: str) -> str:
+    payload = f"{account_id}:{challenge_id}:{code}".encode("utf-8")
+    return hmac.new(otp_key(), payload, hashlib.sha256).hexdigest()
+
+
 def issue_challenge(conn: psycopg.Connection, account_id: UUID) -> str:
-    token = secrets.token_urlsafe(40)
+    code = f"{secrets.randbelow(1000000):06d}"
+    challenge_id = UUID(bytes=secrets.token_bytes(16))
+    # Invalidate previous OTPs; legacy email-link records may still exist.
     conn.execute(
-        "INSERT INTO auth_email_challenges(account_id,token_sha256,expires_at) "
-        "VALUES (%s,%s,now() + interval '30 minutes')",
-        (account_id, digest(token))
+        "UPDATE auth_email_challenges SET consumed_at=now() "
+        "WHERE account_id=%s AND consumed_at IS NULL AND code_hmac IS NOT NULL",
+        (account_id,)
     )
-    return token
+    conn.execute(
+        """INSERT INTO auth_email_challenges
+           (id,account_id,token_sha256,code_hmac,expires_at)
+           VALUES (%s,%s,%s,%s,now()+interval '10 minutes')""",
+        (challenge_id,account_id,digest(secrets.token_urlsafe(40)),
+         code_hmac(account_id,challenge_id,code))
+    )
+    return code
 
 
 def failed_attempt(conn: psycopg.Connection, email: str) -> bool:
@@ -179,8 +209,9 @@ def health():
 @app.post("/auth/register", status_code=202)
 def register(data: RegisterInput):
     if not (os.environ.get("SMTP_HOST") and os.environ.get("SMTP_FROM")
-            and os.environ.get("PUBLIC_VERIFY_URL", "").startswith("https://")):
-        raise HTTPException(503, "Ověřování e-mailu není nakonfigurováno")
+            and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASSWORD")):
+        raise HTTPException(503, "SMTP není nakonfigurováno")
+    otp_key()
     email = normalized_email(str(data.email))
     password_hash = hasher.hash(data.password)
     try:
@@ -199,12 +230,12 @@ def register(data: RegisterInput):
                     "INSERT INTO account_auth_identities(provider,provider_subject,account_id) "
                     "VALUES ('EMAIL',%s,%s)", (email, account_id)
                 )
-                token = issue_challenge(conn, account_id)
+                code = issue_challenge(conn, account_id)
     except psycopg.errors.UniqueViolation:
         # Do not disclose if an email address is already registered.
         return {"detail": "Pokud je možné účet vytvořit, pošleme ověřovací e-mail."}
     try:
-        send_verification(email, token)
+        send_verification(email, code)
     except Exception:
         # Existing unverified account is recoverable through /auth/resend-verification.
         raise HTTPException(503, "Ověřovací e-mail se nepodařilo odeslat")
@@ -223,16 +254,63 @@ def resend(data: ResendInput):
                    AND c.email_verified_at IS NULL AND a.deleted_at IS NULL
                    AND NOT EXISTS (
                      SELECT 1 FROM auth_email_challenges h
-                     WHERE h.account_id=a.id AND h.created_at > now()-interval '2 minutes'
+                     WHERE h.account_id=a.id AND h.created_at > now()-interval '60 seconds'
                    )""", (email,)
             ).fetchone()
-            token = issue_challenge(conn, account["id"]) if account else None
+            code = issue_challenge(conn, account["id"]) if account else None
     if token:
         try:
             send_verification(email, token)
         except Exception:
             raise HTTPException(503, "Ověřovací e-mail se nepodařilo odeslat")
     return {"detail": "Pokud účet vyžaduje ověření, pošleme e-mail."}
+
+
+@app.post("/auth/verify-code", response_model=SessionOutput)
+def verify_code(data: VerifyCodeInput):
+    email = normalized_email(str(data.email))
+    outcome = "invalid"
+    session = None
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            challenge = conn.execute(
+                """SELECT h.id,h.account_id,h.code_hmac,h.failed_attempts
+                   FROM auth_email_challenges h
+                   JOIN accounts a ON a.id=h.account_id
+                   JOIN account_password_credentials c ON c.account_id=a.id
+                   WHERE lower(btrim(a.email))=%s AND a.status='ACTIVE'
+                     AND a.deleted_at IS NULL AND c.email_verified_at IS NULL
+                     AND h.code_hmac IS NOT NULL AND h.consumed_at IS NULL
+                     AND h.expires_at > now()
+                   ORDER BY h.created_at DESC LIMIT 1 FOR UPDATE OF h""",
+                (email,)
+            ).fetchone()
+            if challenge and challenge["failed_attempts"] >= 5:
+                outcome = "limited"
+            elif challenge:
+                expected = code_hmac(challenge["account_id"],challenge["id"],data.code)
+                if hmac.compare_digest(expected, challenge["code_hmac"]):
+                    conn.execute(
+                        "UPDATE auth_email_challenges SET consumed_at=now() WHERE id=%s",
+                        (challenge["id"],)
+                    )
+                    conn.execute(
+                        "UPDATE account_password_credentials SET email_verified_at=now() "
+                        "WHERE account_id=%s", (challenge["account_id"],)
+                    )
+                    session = issue_session(conn, challenge["account_id"])
+                    outcome = "success"
+                else:
+                    conn.execute(
+                        "UPDATE auth_email_challenges SET failed_attempts=failed_attempts+1 "
+                        "WHERE id=%s", (challenge["id"],)
+                    )
+    # Do not roll back failed attempts by raising inside transaction.
+    if outcome == "limited":
+        raise HTTPException(429, "Příliš mnoho pokusů. Vyžádejte nový kód.")
+    if session is None:
+        raise HTTPException(400, "Neplatný nebo expirovaný kód")
+    return session
 
 
 @app.post("/auth/verify-email", response_model=SessionOutput)
