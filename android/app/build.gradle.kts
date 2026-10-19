@@ -19,7 +19,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    defaultConfig {
+        val apiUrl = providers.gradleProperty("mvGarageApiUrl").orElse("").get()
+        buildConfigField("String", "AUTH_BASE_URL", "\"" + apiUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+    }
 }
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.05.01")

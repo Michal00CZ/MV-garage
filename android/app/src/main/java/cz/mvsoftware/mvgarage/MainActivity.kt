@@ -38,7 +38,9 @@ class MainActivity : ComponentActivity() {
         val db = Room.databaseBuilder(applicationContext, GarageDatabase::class.java, "mvgarage.db")
             .addMigrations(GarageDatabase.MIGRATION_1_2, GarageDatabase.MIGRATION_2_3).build()
         val factory = GarageViewModelFactory(VehicleRepository(db.vehicleDao()), FuelRepository(db.fuelDao(), db.vehicleDao()))
+        val auth = AuthClient(applicationContext)
         setContent {
+            LaunchedEffect(Unit) { auth.restore() }
             val vm: GarageViewModel = viewModel(factory = factory)
             var intro by remember { mutableStateOf(true) }
             MaterialTheme(colorScheme = darkColorScheme(
@@ -51,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 if (intro) {
                     BrandIntro(onDone = { intro = false })
                 } else {
-                GarageShell(vm)
+                GarageShell(vm, auth)
                 }
             }
         }

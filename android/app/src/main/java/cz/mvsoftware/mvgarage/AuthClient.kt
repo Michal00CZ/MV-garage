@@ -1,0 +1,121 @@
+package cz.mvsoftware.mvgarage
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.spec.GCMParameterSpec
+
+data class RemoteUser(val email: String, val displayName: String)
+class AuthFailure(message: String): Exception(message)
+
+class AuthClient(context: Context) {
+    private val prefs = context.getSharedPreferences("mvgarage_auth", Context.MODE_PRIVATE)
+    private val alias = "mvgarage-auth-aes-v1"
+    var user by mutableStateOf<RemoteUser?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    private fun key(): java.security.Key {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey(alias, null)?.let { return it }
+        return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+    private fun token(): String? = try {
+        val bytes = Base64.decode(prefs.getString("session", null) ?: return null, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
+    } catch (_: Exception) { prefs.edit().remove("session").apply(); null }
+    private fun save(token: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val bytes = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        check(prefs.edit().putString("session", Base64.encodeToString(bytes, Base64.NO_WRAP)).commit())
+    }
+    private suspend fun call(path: String, data: JSONObject? = null, bearer: String? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val base = BuildConfig.AUTH_BASE_URL.trimEnd('/')
+            if (base.isBlank()) throw AuthFailure("Není nastavená adresa API pro toto sestavení.")
+            val url = URL(base + path)
+            if (url.protocol != "https" && !(BuildConfig.DEBUG && url.protocol == "http"))
+                throw AuthFailure("Přihlášení vyžaduje HTTPS.")
+            val conn = url.openConnection() as HttpURLConnection
+            try {
+                conn.connectTimeout = 10000
+                conn.readTimeout = 15000
+                conn.requestMethod = if (data != null || path == "/auth/logout") "POST" else "GET"
+                conn.setRequestProperty("Accept", "application/json")
+                if (bearer != null) conn.setRequestProperty("Authorization", "Bearer $bearer")
+                if (data != null) {
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    conn.outputStream.use { it.write(data.toString().toByteArray()) }
+                }
+                val status = conn.responseCode
+                val body = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val result = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
+                if (status !in 200..299) throw AuthFailure(
+                    if (status == 401) "Nesprávné přihlašovací údaje nebo neplatná relace."
+                    else result.optString("detail").ifBlank { "Chyba API ($status)." }
+                )
+                result
+            } catch (e: java.io.IOException) {
+                throw AuthFailure("Spojení se serverem selhalo.")
+            } finally { conn.disconnect() }
+        }
+    private suspend fun <T> execute(action: suspend () -> T): T {
+        busy = true
+        try { return action() } finally { busy = false }
+    }
+    suspend fun restore() {
+        val value = token() ?: return
+        try { user = profile(value) }
+        catch (_: Exception) { prefs.edit().remove("session").apply(); user = null }
+    }
+    private suspend fun profile(value: String): RemoteUser {
+        val data = call("/auth/me", bearer = value)
+        return RemoteUser(data.getString("email"), data.optString("display_name"))
+    }
+    suspend fun register(email: String, password: String, name: String) = execute {
+        call("/auth/register", JSONObject().put("email", email.trim()).put("password", password)
+            .put("display_name", name.takeIf { it.isNotBlank() } ?: JSONObject.NULL))
+        Unit
+    }
+    suspend fun resend(email: String) = execute {
+        call("/auth/resend-verification", JSONObject().put("email", email.trim()))
+        Unit
+    }
+    private suspend fun establish(result: JSONObject) {
+        val value = result.getString("access_token")
+        val profile = profile(value)
+        save(value)
+        user = profile
+    }
+    suspend fun verify(email: String, code: String) = execute {
+        establish(call("/auth/verify-code", JSONObject().put("email", email.trim()).put("code", code)))
+    }
+    suspend fun login(email: String, password: String) = execute {
+        establish(call("/auth/login", JSONObject().put("email", email.trim()).put("password", password)))
+    }
+    suspend fun logout() = execute {
+        token()?.let { call("/auth/logout", bearer = it) }
+        prefs.edit().remove("session").apply()
+        user = null
+    }
+}

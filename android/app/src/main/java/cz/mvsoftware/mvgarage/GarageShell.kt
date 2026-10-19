@@ -32,7 +32,7 @@ private val red = Color(0xFFE83A32)
 private val panel = Color(0xFF202020)
 
 @Composable
-fun GarageShell(vm: GarageViewModel) {
+fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route ?: "home"
@@ -99,7 +99,8 @@ fun GarageShell(vm: GarageViewModel) {
                     RecordsPage(vm, selectedVehicle?.id, selectedVehicle?.name)
                 }
                 composable("more") { MorePage(onProfile = { nav.navigate("profile") }) }
-                composable("profile") { AccountProfilePage(vm, onBack = { nav.popBackStack() }) }
+                composable("profile") { AccountProfilePage(vm, auth, onBack = { nav.popBackStack() }, onAuth = { nav.navigate("auth") }) }
+                composable("auth") { AuthPage(auth, onBack = { nav.popBackStack() }) }
                 composable(
                     "vehicle/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })

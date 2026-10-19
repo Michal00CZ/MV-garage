@@ -49,7 +49,7 @@ fun MorePage(onProfile: () -> Unit) {
 }
 
 @Composable
-fun AccountProfilePage(vm: GarageViewModel, onBack: () -> Unit) {
+fun AccountProfilePage(vm: GarageViewModel, auth: AuthClient, onBack: () -> Unit, onAuth: () -> Unit) {
     BackHandler(onBack = onBack)
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
     val vehicle = vehicles.firstOrNull { it.isPrimary } ?: vehicles.firstOrNull()
@@ -69,10 +69,10 @@ fun AccountProfilePage(vm: GarageViewModel, onBack: () -> Unit) {
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Nepřihlášený uživatel",
+                Text(auth.user?.displayName?.takeIf { it.isNotBlank() } ?: auth.user?.email ?: "Nepřihlášený uživatel",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
-                Text("Free • lokální režim", color = accent)
+                Text(if (auth.user == null) "Free • lokální režim" else "Přihlášený účet • lokální data", color = accent)
                 Text("Aplikace nyní uchovává data pouze v tomto telefonu.",
                     color = muted)
             }
@@ -118,13 +118,12 @@ fun AccountProfilePage(vm: GarageViewModel, onBack: () -> Unit) {
             }
         }
         OutlinedButton(
-            onClick = {},
-            enabled = false,
+            onClick = onAuth,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Registrace a přihlášení – připravujeme")
+            Text(if (auth.user == null) "Registrace / přihlášení" else "Správa přihlášení")
         }
-        Text("Přihlášení spustíme až po dokončení zabezpečeného serverového API. " +
+        Text("Přihlášení nesynchronizuje lokální záznamy. " +
             "Aktuální lokální záznamy zůstávají zachované.",
             color = muted, fontSize = 12.sp)
     }
