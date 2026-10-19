@@ -482,8 +482,8 @@ def import_vehicles(data: VehicleImportRequest, user: dict = Depends(require_use
                     "WHERE account_id=%s AND billing_status='ACTIVE'",(user["id"],)
                 ).fetchone()
                 allowed = quota["paid_vehicle_limit"] if quota else 0
-            if count + len(pending) > allowed:
-                raise HTTPException(409, "Limit vozidel tarifu. Lokální data zůstala zachovaná.")
+            # Retain imported vehicles even when Free locks non-primary ones.
+            # Effective-state view determines interaction rights on every request.
             primary = conn.execute(
                 "SELECT 1 FROM vehicles WHERE owner_account_id=%s "
                 "AND is_primary AND deleted_at IS NULL", (user["id"],)
@@ -510,3 +510,32 @@ def import_vehicles(data: VehicleImportRequest, user: dict = Depends(require_use
         {"local_id": str(v.local_id), "server_id": str(mapped[v.local_id])}
         for v in data.vehicles
     ],"created":len(pending)}
+
+
+class VehiclePrimaryRequest(BaseModel):
+    vehicle_id: UUID
+
+
+@app.put("/vehicles/primary")
+def set_primary_vehicle(data: VehiclePrimaryRequest, user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (user["id"],))
+            row = conn.execute(
+                "SELECT id FROM vehicles WHERE id=%s AND owner_account_id=%s "
+                "AND deleted_at IS NULL AND lifecycle_status='ACTIVE'",
+                (data.vehicle_id, user["id"])
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, "Vozidlo v účtu nenalezeno")
+            conn.execute(
+                "UPDATE vehicles SET is_primary=false, updated_at=now(), version=version+1 "
+                "WHERE owner_account_id=%s AND is_primary AND deleted_at IS NULL AND id<>%s",
+                (user["id"], data.vehicle_id)
+            )
+            conn.execute(
+                "UPDATE vehicles SET is_primary=true, updated_at=now(), version=version+1 "
+                "WHERE id=%s AND owner_account_id=%s AND NOT is_primary",
+                (data.vehicle_id, user["id"])
+            )
+    return {"primary_vehicle_id": str(data.vehicle_id)}
