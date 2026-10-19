@@ -20,6 +20,15 @@ interface VehicleDao {
     @Insert
     suspend fun insert(vehicle: VehicleEntity)
 
+    @Query("SELECT * FROM vehicles")
+    suspend fun all(): List<VehicleEntity>
+
+    @Query("SELECT * FROM vehicles WHERE serverId = :serverId AND syncAccount = :account LIMIT 1")
+    suspend fun byServerId(serverId: String, account: String): VehicleEntity?
+
+    @Query("UPDATE vehicles SET isPrimary = CASE WHEN id = :id THEN 1 ELSE 0 END WHERE syncAccount = :account")
+    suspend fun markPrimary(account: String, id: String)
+
     @Update
     suspend fun update(vehicle: VehicleEntity)
 

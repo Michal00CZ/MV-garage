@@ -1,6 +1,28 @@
 package cz.mvsoftware.mvgarage.data
 
 class VehicleRepository(private val dao: VehicleDao) {
+    suspend fun snapshot(): List<VehicleEntity> = dao.all()
+
+    suspend fun mergeRemote(account: String, remote: List<cz.mvsoftware.mvgarage.RemoteVehicle>) {
+        for (v in remote) {
+            val current = dao.byServerId(v.serverId, account)
+                ?: v.localId?.let { dao.getById(it) }?.takeIf {
+                    it.syncAccount == null || it.syncAccount == account
+                }
+            val next = (current ?: VehicleEntity(id = v.localId ?: v.serverId, name = v.name)).copy(
+                name = v.name, make = v.make, model = v.model, productionYear = v.year,
+                vin = v.vin, licensePlate = v.plate, odometerKm = v.kilometers,
+                engine = v.engine, fuelType = v.fuel, notes = v.notes,
+                isPrimary = v.isPrimary, canInteract = v.canInteract,
+                serverId = v.serverId, syncAccount = account
+            )
+            if (current == null) dao.insert(next) else dao.update(next)
+        }
+    }
+    suspend fun selectPrimary(account: String, serverId: String) {
+        dao.byServerId(serverId, account)?.let { dao.markPrimary(account, it.id) }
+    }
+
     val vehicles = dao.observeVehicles()
     fun observeVehicle(id: String) = dao.observeVehicle(id)
 

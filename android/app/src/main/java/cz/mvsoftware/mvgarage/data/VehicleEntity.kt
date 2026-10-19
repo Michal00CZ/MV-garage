@@ -17,5 +17,8 @@ data class VehicleEntity(
     val productionYear: Int? = null,
     val engine: String = "",
     val fuelType: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val serverId: String? = null,
+    val syncAccount: String? = null,
+    val canInteract: Boolean = true
 )
