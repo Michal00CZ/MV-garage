@@ -21,7 +21,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     defaultConfig {
-        val apiUrl = providers.gradleProperty("mvGarageApiUrl").orElse("").get()
+        val apiUrl = providers.gradleProperty("mvGarageApiUrl").orElse("https://mvgarage-api.mvsoftware.cz").get()
         buildConfigField("String", "AUTH_BASE_URL", "\"" + apiUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
     }
 }

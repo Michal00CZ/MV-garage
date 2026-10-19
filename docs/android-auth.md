@@ -1,22 +1,28 @@
-# Android Auth — MV Garage DEV
+# Android autentizace – konfigurace API
 
-Registration/login and six-digit OTP are accessible from **Další → Můj profil**.
-Local Room vehicles and fueling records are NOT uploaded, deleted or linked by login.
+Produkční backend již běží na **https://mvgarage-api.mvsoftware.cz** přes
+Cloudflare Tunnel. Android Kotlin/Jetpack Compose projekt je v `android/`;
+původní checkpoint z jiného chatu zmiňuje Flutter, ale aktuální GitHub
+obsahuje implementaci Kotlin, nikoli Flutter projekt.
 
-API URL is a build-time Gradle property (no production URL is assumed).
-In an Android Studio debug run configuration or user-level ~/.gradle/gradle.properties:
+Aplikace používá veřejné produkční HTTPS API jako **výchozí adresu**.
+Běžný uživatel ani vývojář ji ručně nenastavuje.
 
-```properties
-mvGarageApiUrl=http://10.10.10.10:8080
+Pro izolované DEV testování lze adresu přepsat parametrem sestavení:
+
+```bash
+./gradlew :app:assembleDebug -PmvGarageApiUrl=http://10.10.10.10:8080
 ```
 
-Alternatively: `./gradlew :app:assembleDebug -PmvGarageApiUrl=http://10.10.10.10:8080`.
-Debug builds permit HTTP **only for local development**; do not use it for
-real personal credentials or public networks. Release builds require HTTPS.
-BuildConfig does not contain secrets. Android Keystore encrypts the session token.
-App backup is disabled to avoid restoring undecryptable session data.
-No refresh tokens exist on backend: session lasts seven days, then login again.
+Adresa 10.10.10.10 je dostupná pouze na LAN; přes internet funguje
+produkční HTTPS hostname. Testovací HTTP výjimka je dostupná pouze v debug
+sestavení; produkční/release klient odmítne HTTP. Neukládej do Git repozitáře
+hesla, API tokeny ani jiné secrets.
 
-Before production: HTTPS with trusted cert, host pinning policy review, IP
-rate limits, password recovery, error-specific UX, encrypted-backup strategy,
-instrumented auth tests, and Android build CI. Test on LAN device and emulator.
+Účet používá endpointy register, resend-verification, verify-code, login,
+me a logout. Přihlášení nesynchronizuje žádné lokální Room záznamy.
+Bearery se lokálně šifrují Android Keystore.
+
+Před veřejnou distribucí proveď Android build a zařízení/end-to-end testy,
+ověř produkční login/logout a zneplatni případný dříve zveřejněný token.
+Produkční backend není součástí DEV automatického deploymentu.
