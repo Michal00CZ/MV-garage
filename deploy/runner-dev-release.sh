@@ -53,6 +53,20 @@ if [[ "$column" == 0 && "$origin" == f ]]; then
 elif [[ "$column" != 4 || "$origin" != t ]]; then
   echo "Partial migration schema detected, refusing deployment"; exit 1
 fi
+# Migration 011 was applied by mvpostgres; grant the API role narrow rights
+# on the new mapping table. Idempotent and limited to this single relation.
+echo "Checking vehicle import mapping table privileges in mv_garage_dev"
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d mv_garage_dev <<'SQL'
+BEGIN;
+GRANT SELECT, INSERT ON TABLE public.vehicle_local_origins TO mv_garage_api;
+COMMIT;
+DO $
+BEGIN
+ IF NOT has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'SELECT')
+ OR NOT has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'INSERT')
+ THEN RAISE EXCEPTION 'Vehicle import API privileges still missing'; END IF;
+END $;
+SQL
 # Approve only the now-validated migration tree for DEV. No PROD approval.
 printf '%s\n' "$current" > "$STACK/approved-migrations-tree.tmp"
 chmod 600 "$STACK/approved-migrations-tree.tmp"

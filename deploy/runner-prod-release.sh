@@ -77,6 +77,20 @@ if [[ "$columns" == 0 && "$origins" == f ]]; then
 elif [[ "$columns" != 4 || "$origins" != t ]]; then
   echo "Inconsistent PROD schema; refused"; exit 1
 fi
+# Migration 011 was applied by mvpostgres; grant the API role narrow rights
+# on the new mapping table. Idempotent and limited to this single relation.
+echo "Checking vehicle import mapping table privileges in mv_garage_prod"
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d mv_garage_prod <<'SQL'
+BEGIN;
+GRANT SELECT, INSERT ON TABLE public.vehicle_local_origins TO mv_garage_prod_api;
+COMMIT;
+DO $
+BEGIN
+ IF NOT has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'SELECT')
+ OR NOT has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'INSERT')
+ THEN RAISE EXCEPTION 'Vehicle import API privileges still missing'; END IF;
+END $;
+SQL
 # Deploy with the same tested image; never rebuild a different artifact for PROD.
 OLD_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")
 echo "Switching PROD from $OLD_IMAGE to $DEV_IMAGE"
