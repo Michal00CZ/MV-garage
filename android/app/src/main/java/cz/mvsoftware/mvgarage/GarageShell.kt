@@ -44,7 +44,9 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     var syncError by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
     LaunchedEffect(auth.user?.email) {
-        val account = auth.user?.email ?: return@LaunchedEffect
+        val account = auth.user?.email
+        vm.setVisibleAccount(account)
+        if (account == null) return@LaunchedEffect
         syncing = true
         try {
             val local = vm.syncSnapshot()
