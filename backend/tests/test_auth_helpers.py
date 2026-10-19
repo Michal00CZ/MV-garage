@@ -23,3 +23,27 @@ def test_register_rejects_invalid_email():
 def test_config_constants():
     assert int(VERIFY_LIFETIME.total_seconds()) == 1800
     assert MAX_FAILURES == 5
+
+
+def test_registration_response_is_generic():
+    from app.main import REGISTRATION_RESPONSE
+    assert REGISTRATION_RESPONSE == {
+        "detail": "Pokud je možné účet vytvořit, pošleme ověřovací e-mail."
+    }
+
+
+def test_production_disables_interactive_api_docs():
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "APP_ENV": "production"}
+    code = (
+        "from app.main import app; "
+        "paths = {route.path for route in app.routes}; "
+        "assert '/docs' not in paths; "
+        "assert '/redoc' not in paths; "
+        "assert '/openapi.json' not in paths; "
+        "assert '/health' in paths"
+    )
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)
