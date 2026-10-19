@@ -18,6 +18,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
 
 data class RemoteUser(val email: String, val displayName: String)
+data class RemoteVehicle(
+    val serverId: String, val localId: String?, val name: String, val make: String,
+    val model: String, val year: Int?, val vin: String, val plate: String,
+    val kilometers: Long, val engine: String, val fuel: String, val notes: String,
+    val isPrimary: Boolean, val canInteract: Boolean
+)
 class AuthFailure(message: String): Exception(message)
 
 class AuthClient(context: Context) {
@@ -123,11 +129,34 @@ class AuthClient(context: Context) {
     suspend fun login(email: String, password: String) = execute {
         establish(call("/auth/login", JSONObject().put("email", email.trim()).put("password", password)))
     }
+    suspend fun listRemoteVehicles(): List<RemoteVehicle> {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val items = call("/vehicles", bearer = bearer).getJSONArray("vehicles")
+        return (0 until items.length()).map { index ->
+            val v = items.getJSONObject(index)
+            RemoteVehicle(
+                serverId = v.getString("id"),
+                localId = v.optString("local_id").takeUnless { it.isBlank() || it == "null" },
+                name = v.getString("name"), make = v.optString("make"),
+                model = v.optString("model"),
+                year = if (v.isNull("model_year")) null else v.optInt("model_year"),
+                vin = v.optString("vin"), plate = v.optString("registration_plate"),
+                kilometers = v.optLong("odometer_km"), engine = v.optString("engine"),
+                fuel = v.optString("fuel_type"), notes = v.optString("notes"),
+                isPrimary = v.optBoolean("is_primary"),
+                canInteract = v.optBoolean("owner_can_interact")
+            )
+        }
+    }
+    suspend fun choosePrimary(serverId: String) {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        call("/vehicles/primary", JSONObject().put("vehicle_id", serverId), bearer)
+    }
     suspend fun importVehicles(vehicles: List<VehicleEntity>): Int = execute {
         if (user == null) throw AuthFailure("Nejdříve se přihlas.")
         val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
         val items = JSONArray()
-        vehicles.forEach { v ->
+        vehicles.filter { it.serverId == null }.forEach { v ->
             items.put(JSONObject().put("local_id", v.id).put("name", v.name)
                 .put("make", v.make).put("model", v.model)
                 .put("model_year", v.productionYear ?: JSONObject.NULL)
@@ -135,7 +164,7 @@ class AuthClient(context: Context) {
                 .put("odometer_km", v.odometerKm).put("engine", v.engine)
                 .put("fuel_type", v.fuelType).put("notes", v.notes))
         }
-        call("/vehicles/import", JSONObject().put("vehicles", items), bearer)
+        if (items.length() == 0) 0 else call("/vehicles/import", JSONObject().put("vehicles", items), bearer)
             .getInt("created")
     }
     suspend fun logout() = execute {
