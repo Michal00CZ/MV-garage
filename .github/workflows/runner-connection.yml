@@ -1,0 +1,22 @@
+name: MV Garage runner connection test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connection:
+    runs-on: [self-hosted, linux, x64, mv-garage]
+    timeout-minutes: 5
+    steps:
+      - name: Verify runner without changing server
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $(hostname)"
+          echo "User: $(id -un)"
+          test "$(id -un)" = "mvgactions"
+          test -d /opt/mvserver/mv-garage
+          echo "GitHub-to-server runner connection OK"
