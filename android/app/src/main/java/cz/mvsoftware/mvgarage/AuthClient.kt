@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
+import cz.mvsoftware.mvgarage.data.VehicleEntity
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
@@ -120,6 +122,21 @@ class AuthClient(context: Context) {
     }
     suspend fun login(email: String, password: String) = execute {
         establish(call("/auth/login", JSONObject().put("email", email.trim()).put("password", password)))
+    }
+    suspend fun importVehicles(vehicles: List<VehicleEntity>): Int = execute {
+        if (user == null) throw AuthFailure("Nejdříve se přihlas.")
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val items = JSONArray()
+        vehicles.forEach { v ->
+            items.put(JSONObject().put("local_id", v.id).put("name", v.name)
+                .put("make", v.make).put("model", v.model)
+                .put("model_year", v.productionYear ?: JSONObject.NULL)
+                .put("vin", v.vin).put("registration_plate", v.licensePlate)
+                .put("odometer_km", v.odometerKm).put("engine", v.engine)
+                .put("fuel_type", v.fuelType).put("notes", v.notes))
+        }
+        call("/vehicles/import", JSONObject().put("vehicles", items), bearer)
+            .getInt("created")
     }
     suspend fun logout() = execute {
         token()?.let { call("/auth/logout", bearer = it) }

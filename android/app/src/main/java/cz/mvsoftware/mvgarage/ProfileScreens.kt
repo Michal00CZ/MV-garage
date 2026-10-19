@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 private val accent = Color(0xFFE83A32)
 private val muted = Color(0xFFA4A4A4)
@@ -52,6 +53,9 @@ fun MorePage(auth: AuthClient, onProfile: () -> Unit) {
 fun AccountProfilePage(vm: GarageViewModel, auth: AuthClient, onBack: () -> Unit, onAuth: () -> Unit) {
     BackHandler(onBack = onBack)
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var confirmImport by remember { mutableStateOf(false) }
+    var importStatus by remember { mutableStateOf("") }
     val vehicle = vehicles.firstOrNull { it.isPrimary } ?: vehicles.firstOrNull()
     val fuelEntries by (remember(vehicle?.id) {
         vehicle?.id?.let(vm::observeFuel)
@@ -93,7 +97,7 @@ fun AccountProfilePage(vm: GarageViewModel, auth: AuthClient, onBack: () -> Unit
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Centrální synchronizace")
-                Text("Neaktivní – vyžaduje účet MV Garage a serverové přihlášení.",
+                Text("Ruční přenos vozidel po přihlášení. Tankování zůstává v telefonu.",
                     color = muted, fontSize = 12.sp)
                 HorizontalDivider(color = Color(0xFF303030))
                 Text("Google Drive záloha")
@@ -123,6 +127,32 @@ fun AccountProfilePage(vm: GarageViewModel, auth: AuthClient, onBack: () -> Unit
         ) {
             Text(if (auth.user == null) "Registrace / přihlášení" else "Správa přihlášení")
         }
+        if (auth.user != null && vehicles.isNotEmpty()) {
+            Button(enabled = !auth.busy, onClick = { confirmImport = true },
+                modifier = Modifier.fillMaxWidth()) { Text("Přenést vozidla do účtu") }
+        }
+        if (importStatus.isNotBlank()) Text(importStatus, color = muted)
+        if (confirmImport) AlertDialog(
+            onDismissRequest = { confirmImport = false },
+            title = { Text("Přenést vozidla?") },
+            text = { Text("Odešleme vozidla na server. Lokální data zůstanou zachovaná. " +
+                "Tankování se nepřenáší. Free umožňuje jedno vozidlo.") },
+            confirmButton = { TextButton(onClick = {
+                confirmImport = false
+                scope.launch {
+                    try {
+                        val created = auth.importVehicles(vehicles)
+                        importStatus = "Přenos dokončen. Nových vozidel: $created."
+                    } catch (e: Exception) {
+                        importStatus = (e as? AuthFailure)?.message
+                            ?: "Přenos selhal. Lokální data jsou zachovaná."
+                    }
+                }
+            }) { Text("Potvrdit") } },
+            dismissButton = { TextButton(onClick = { confirmImport = false }) {
+                Text("Zrušit")
+            } }
+        )
         Text("Přihlášení nesynchronizuje lokální záznamy. " +
             "Aktuální lokální záznamy zůstávají zachované.",
             color = muted, fontSize = 12.sp)

@@ -410,3 +410,103 @@ def logout(authorization: str | None = Header(default=None),
             (digest(token), user["id"])
         )
     return None
+
+class VehicleImportItem(BaseModel):
+    local_id: UUID
+    name: str = Field(min_length=1, max_length=200)
+    make: str = Field(default="", max_length=120)
+    model: str = Field(default="", max_length=120)
+    model_year: int | None = Field(default=None, ge=1886, le=2200)
+    vin: str = Field(default="", max_length=17)
+    registration_plate: str = Field(default="", max_length=40)
+    odometer_km: int = Field(default=0, ge=0)
+    engine: str = Field(default="", max_length=200)
+    fuel_type: str = Field(default="", max_length=120)
+    notes: str = Field(default="", max_length=4000)
+
+
+class VehicleImportRequest(BaseModel):
+    vehicles: list[VehicleImportItem] = Field(min_length=1, max_length=10)
+
+
+@app.get("/vehicles")
+def list_vehicles(user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        rows = conn.execute(
+            """SELECT v.id,v.name,v.make,v.model,v.model_year,v.vin,
+                      v.registration_plate,v.odometer_km,v.engine,v.fuel_type,
+                      v.notes,v.is_primary,v.lifecycle_status,
+                      s.owner_can_interact,o.local_id
+               FROM vehicles v
+               JOIN vehicle_effective_state s ON s.vehicle_id=v.id
+               LEFT JOIN vehicle_local_origins o ON o.vehicle_id=v.id
+                 AND o.account_id=%s
+               WHERE v.owner_account_id=%s AND v.deleted_at IS NULL
+               ORDER BY v.is_primary DESC,v.created_at ASC""",
+            (user["id"],user["id"])
+        ).fetchall()
+    return {"vehicles": rows}
+
+
+@app.post("/vehicles/import")
+def import_vehicles(data: VehicleImportRequest, user: dict = Depends(require_user)):
+    if len({v.local_id for v in data.vehicles}) != len(data.vehicles):
+        raise HTTPException(422, "Duplicitní lokální identifikátor")
+    for item in data.vehicles:
+        if not item.name.strip() or (item.vin and (
+            len(item.vin.strip()) != 17 or item.vin.upper() != item.vin)):
+            raise HTTPException(422, "Neplatný název nebo VIN")
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (user["id"],))
+            plan = conn.execute(
+                "SELECT plan_code FROM account_effective_plan WHERE account_id=%s",
+                (user["id"],)
+            ).fetchone()
+            if not plan:
+                raise HTTPException(403, "Účet není aktivní")
+            origins = conn.execute(
+                "SELECT local_id,vehicle_id FROM vehicle_local_origins WHERE account_id=%s",
+                (user["id"],)
+            ).fetchall()
+            mapped = {r["local_id"]: r["vehicle_id"] for r in origins}
+            pending = [v for v in data.vehicles if v.local_id not in mapped]
+            count = conn.execute(
+                "SELECT count(*) AS n FROM vehicles WHERE owner_account_id=%s "
+                "AND deleted_at IS NULL", (user["id"],)
+            ).fetchone()["n"]
+            allowed = 1 if plan["plan_code"] == "FREE" else 10
+            if plan["plan_code"] == "FLEET":
+                quota = conn.execute(
+                    "SELECT paid_vehicle_limit FROM fleet_entitlements "
+                    "WHERE account_id=%s AND billing_status='ACTIVE'",(user["id"],)
+                ).fetchone()
+                allowed = quota["paid_vehicle_limit"] if quota else 0
+            if count + len(pending) > allowed:
+                raise HTTPException(409, "Limit vozidel tarifu. Lokální data zůstala zachovaná.")
+            primary = conn.execute(
+                "SELECT 1 FROM vehicles WHERE owner_account_id=%s "
+                "AND is_primary AND deleted_at IS NULL", (user["id"],)
+            ).fetchone() is None
+            for item in pending:
+                vehicle = conn.execute(
+                    """INSERT INTO vehicles
+                       (owner_account_id,name,make,model,model_year,vin,
+                        registration_plate,odometer_km,engine,fuel_type,notes,is_primary)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id""",
+                    (user["id"],item.name.strip(),item.make.strip() or None,
+                     item.model.strip() or None,item.model_year,
+                     item.vin.strip() or None,item.registration_plate.strip() or None,
+                     item.odometer_km,item.engine,item.fuel_type,item.notes,primary)
+                ).fetchone()
+                primary = False
+                conn.execute(
+                    "INSERT INTO vehicle_local_origins(account_id,local_id,vehicle_id) "
+                    "VALUES (%s,%s,%s)", (user["id"],item.local_id,vehicle["id"])
+                )
+                mapped[item.local_id] = vehicle["id"]
+    return {"vehicles": [
+        {"local_id": str(v.local_id), "server_id": str(mapped[v.local_id])}
+        for v in data.vehicles
+    ],"created":len(pending)}
