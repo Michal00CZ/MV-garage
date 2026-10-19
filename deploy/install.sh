@@ -5,9 +5,12 @@ REPO=/opt/mvserver/mv-garage
 STACK=/opt/mvserver/mv-garage-api
 [[ -f "$STACK/.env" && -s "$STACK/deployed-commit" ]] || { echo 'Existing server installation not found' >&2; exit 1; }
 [[ -s "$STACK/approved-migrations-tree" ]] || { echo 'Migration approval missing: refusing install' >&2; exit 1; }
-/usr/bin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" diff --quiet -- deploy/ || {
-  echo 'Uncommitted deploy files; refusing install' >&2; exit 1;
-}
+if ! /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null; then
+  echo 'Cannot access repository as mvadmin' >&2; exit 1
+fi
+if ! /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" diff --quiet -- deploy/; then
+  echo 'Uncommitted changes in deploy/; refusing install' >&2; exit 1
+fi
 bash -n "$REPO/deploy/mv-garage-deploy.sh"
 bash -n "$REPO/deploy/mv-garage-release"
 install -o root -g root -m 700 "$REPO/deploy/mv-garage-deploy.sh" /usr/local/sbin/mv-garage-deploy.sh
