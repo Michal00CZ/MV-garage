@@ -16,21 +16,7 @@ echo "Existing catalog/seed records are retained. Unknown/nonempty domain tables
 read -r -p "Type DELETE-TWO-TEST-ACCOUNTS to proceed: " reply
 [[ "$reply" == DELETE-TWO-TEST-ACCOUNTS ]] || { echo "Cancelled"; exit 1; }
 
-# Validate target state and all table counts prior to backups/deletions.
-preflight() {
-  local db="$1" account="$2"
-  "${PSQL[@]}" -d "$db" -v target="$account" <<'SQL'
-BEGIN TRANSACTION READ ONLY;
-DO $$
-DECLARE
-  target uuid := :'target'; -- psql does not interpolate inside dollar-quoted strings
-BEGIN
-END $$;
-ROLLBACK;
-SQL
-}
-# Use psql variable via SQL literal in SELECT and a SQL DO block with
-# the expected UUID safely hard-coded from the preapproved mapping.
+# Validate exact account identities and domain rows before any deletion.
 check_database() {
  local db="$1" id="$2"
  "${PSQL[@]}" -d "$db" <<SQL
@@ -93,8 +79,13 @@ DECLARE r record; n bigint; allowed text[] := ARRAY[
 'subscription_plans'];
 BEGIN
  IF (SELECT count(*) FROM public.accounts) <> 1 OR
-    NOT EXISTS(SELECT 1 FROM public.accounts WHERE id='$id'::uuid)
+    NOT EXISTS(SELECT 1 FROM public.accounts WHERE id='$id'::uuid AND deleted_at IS NULL)
  THEN RAISE EXCEPTION 'Accounts changed since preflight'; END IF;
+ IF (SELECT count(*) FROM public.account_auth_identities WHERE account_id='$id'::uuid) <> 1
+    OR (SELECT count(*) FROM public.account_password_credentials WHERE account_id='$id'::uuid) <> 1
+    OR (SELECT count(*) FROM public.account_sessions WHERE account_id='$id'::uuid) <> 1
+    OR (SELECT count(*) FROM public.auth_email_challenges WHERE account_id='$id'::uuid) <> 1
+ THEN RAISE EXCEPTION 'Auth records changed since backup'; END IF;
  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname='public' LOOP
    IF r.tablename <> ALL(allowed) THEN
      EXECUTE format('SELECT count(*) FROM public.%I',r.tablename) INTO n;
