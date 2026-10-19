@@ -516,7 +516,7 @@ class VehiclePrimaryRequest(BaseModel):
     vehicle_id: UUID
 
 
-@app.put("/vehicles/primary")
+@app.post("/vehicles/primary")
 def set_primary_vehicle(data: VehiclePrimaryRequest, user: dict = Depends(require_user)):
     with app.state.pool.connection() as conn:
         with conn.transaction():
