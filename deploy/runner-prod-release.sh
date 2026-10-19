@@ -15,9 +15,18 @@ git_repo diff --quiet && git_repo diff --cached --quiet || { echo "Uncommitted c
 git_repo fetch -q origin main
 HEAD=$(git_repo rev-parse HEAD)
 [[ "$HEAD" == "$(git_repo rev-parse origin/main)" ]] || { echo "Sync not current"; exit 1; }
-[[ -f "$PROD/.env" && -f "$PROD/compose.yml" ]] || {
-  echo "PROD compose.yml/.env not verified; refusing guessed container configuration"; exit 1;
+[[ -f "$PROD/.env" ]] || { echo "PROD .env not found"; exit 1; }
+COMPOSE_FILE=""
+for candidate in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+  if [[ -f "$PROD/$candidate" ]]; then
+    COMPOSE_FILE="$PROD/$candidate"
+    break
+  fi
+done
+[[ -n "$COMPOSE_FILE" ]] || {
+ echo "No PROD Compose file under $PROD. Refusing guessed configuration"; exit 1;
 }
+echo "Using PROD Compose configuration: $COMPOSE_FILE"
 # DEV must actually be running the exact image built for this revision.
 DEV_IMAGE=$(docker inspect -f '{{.Config.Image}}' mv-garage-api-dev)
 [[ "$DEV_IMAGE" == "mv-garage-api:$HEAD" ]] || {
@@ -67,11 +76,11 @@ echo "Switching PROD from $OLD_IMAGE to $DEV_IMAGE"
 cd "$PROD"
 export MV_GARAGE_IMAGE="$DEV_IMAGE"
 # Verify actual Compose service exists before changing anything.
-docker compose config --services | grep -Fxq "$service" || {
+docker compose -f "$COMPOSE_FILE" config --services | grep -Fxq "$service" || {
  echo "Container's Compose service missing from stack"; exit 1;
 }
-if ! docker compose up -d --no-build --no-deps "$service"; then
-  MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose up -d --no-build --no-deps "$service" || true
+if ! docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps "$service"; then
+  MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps "$service" || true
   exit 1
 fi
 ok=0
@@ -88,7 +97,7 @@ for _ in $(seq 1 20); do
 done
 if [[ "$ok" != 1 ]]; then
   echo "PROD health failed, attempting image rollback" >&2
-  MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose up -d --no-build --no-deps "$service" || true
+  MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps "$service" || true
   exit 1
 fi
 # Persist only after the health check passes.
