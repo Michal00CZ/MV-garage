@@ -1,0 +1,31 @@
+name: Deploy MV Garage DEV
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mv-garage-dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-dev:
+    runs-on: [self-hosted, linux, x64, mv-garage]
+    environment: development
+    timeout-minutes: 20
+    steps:
+      - name: Validate runner identity and deploy DEV via root-owned hook
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = mvgactions
+          sudo -n /usr/local/sbin/mv-garage-dev-release
+      - name: Show deployment outcome
+        if: always()
+        shell: bash
+        run: |
+          echo "DEV API health (not PROD):"
+          curl --fail --max-time 10 -sS http://10.10.10.10:8080/health || true
+          echo

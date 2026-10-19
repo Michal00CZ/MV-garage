@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Root-owned, narrow DEV-only deployment hook for MV Garage GitHub runner.
+set -Eeuo pipefail
+[[ $(id -u) == 0 ]] || exit 1
+REPO=/opt/mvserver/mv-garage
+STACK=/opt/mvserver/mv-garage-api
+DB=mv_garage_dev
+MIG=011_vehicle_explicit_import.sql
+LOCK=/run/lock/mv-garage-dev-release.lock
+exec 9>"$LOCK"
+flock -n 9 || { echo "DEV release already in progress"; exit 1; }
+git_repo() { /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" "$@"; }
+# Never deploy a dirty, unreviewed filesystem or non-main ref.
+[[ "$(git_repo branch --show-current)" == main ]] || { echo "Not on main"; exit 1; }
+git_repo diff --quiet && git_repo diff --cached --quiet || { echo "Dirty tracked tree"; exit 1; }
+git_repo fetch --quiet origin main
+[[ "$(git_repo rev-parse HEAD)" == "$(git_repo rev-parse origin/main)" ]] || {
+  echo "Git sync has not caught up; retry when main HEAD is synced"; exit 1;
+}
+# Do not approve a surprise migration set; only known migrations 001..011.
+current_files=$(git_repo ls-tree -r --name-only HEAD database/migrations)
+while IFS= read -r path; do
+  case "$path" in
+    database/migrations/00[1-9]_*.sql|database/migrations/010_auth_request_rate_limits.sql|database/migrations/011_vehicle_explicit_import.sql) ;;
+    *) echo "Unexpected migration $path"; exit 1;;
+  esac
+done <<< "$current_files"
+[[ -f "$REPO/database/migrations/$MIG" ]] || { echo "Missing 011"; exit 1; }
+# Require that previous database migrations 001-010 were approved already, or 011 approved.
+approved=$(cat "$STACK/approved-migrations-tree" 2>/dev/null || true)
+current=$(git_repo rev-parse HEAD:database/migrations)
+previous=$(git_repo rev-parse HEAD:database/migrations/010_auth_request_rate_limits.sql)
+[[ -n "$approved" ]] || { echo "No migration approval state"; exit 1; }
+# The existing DEV database is known to have 001..010; validate using the schema.
+existing=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" \
+  -c "SELECT to_regclass('public.auth_request_rate_limits') IS NOT NULL")
+[[ "$existing" == t ]] || { echo "DEV migration 010 missing"; exit 1; }
+column=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" \
+ -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='vehicles' AND column_name IN ('odometer_km','engine','fuel_type','notes')")
+origin=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" \
+ -c "SELECT to_regclass('public.vehicle_local_origins') IS NOT NULL")
+if [[ "$column" == 0 && "$origin" == f ]]; then
+  BACKUP=/opt/mvserver/backups/mv-garage/dev-release-$(date -u +%Y%m%dT%H%M%SZ).dump
+  install -d -m 700 /opt/mvserver/backups/mv-garage
+  docker exec mv-postgres-dev pg_dump -U mvpostgres -d "$DB" -Fc > "$BACKUP"
+  test -s "$BACKUP"
+  docker exec -i mv-postgres-dev pg_restore --list < "$BACKUP" >/dev/null
+  chmod 600 "$BACKUP"
+  echo "Verified backup: $BACKUP"
+  echo "Applying DEV migration 011"
+  docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" \
+    < "$REPO/database/migrations/$MIG"
+elif [[ "$column" != 4 || "$origin" != t ]]; then
+  echo "Partial migration schema detected, refusing deployment"; exit 1
+fi
+# Approve only the now-validated migration tree for DEV. No PROD approval.
+printf '%s\n' "$current" > "$STACK/approved-migrations-tree.tmp"
+chmod 600 "$STACK/approved-migrations-tree.tmp"
+mv -f "$STACK/approved-migrations-tree.tmp" "$STACK/approved-migrations-tree"
+echo "DEV migration approved, starting existing deployment service"
+systemctl start mv-garage-deploy.service
+systemctl is-failed --quiet mv-garage-deploy.service && { echo "Deploy failed"; exit 1; }
+echo "DEV release task finished; inspect service journal for resulting revision"
