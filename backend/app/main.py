@@ -22,6 +22,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, EmailStr, Field
 from pwdlib import PasswordHash
+from .rate_limit import rate_limit_middleware
 
 hasher = PasswordHash.recommended()
 DUMMY_HASH = hasher.hash("never-a-real-password")
@@ -51,6 +52,8 @@ app = FastAPI(
     redoc_url=None if os.environ.get("APP_ENV") == "production" else "/redoc",
     openapi_url=None if os.environ.get("APP_ENV") == "production" else "/openapi.json",
 )
+
+app.middleware("http")(rate_limit_middleware)
 
 REGISTRATION_RESPONSE = {"detail": "Pokud je možné účet vytvořit, pošleme ověřovací e-mail."}
 
