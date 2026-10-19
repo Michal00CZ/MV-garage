@@ -1,8 +1,7 @@
-"""MV Garage minimal first-party auth API.
+"""MV Garage first-party authentication API.
 
-Account data never automatically uploads from an anonymous phone. This backend
-does not yet provide email verification, password reset, MFA, or mobile sync.
-Do not expose publicly before adding rate limiting and email verification.
+Public exposure requires independently configured edge and application-layer
+rate limiting, monitoring and integration tests. Mobile sync is not yet provided.
 """
 from __future__ import annotations
 
@@ -46,7 +45,14 @@ async def lifespan(app: FastAPI):
         pool.close()
 
 
-app = FastAPI(title="MV Garage API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="MV Garage API", version="0.1.0", lifespan=lifespan,
+    docs_url=None if os.environ.get("APP_ENV") == "production" else "/docs",
+    redoc_url=None if os.environ.get("APP_ENV") == "production" else "/redoc",
+    openapi_url=None if os.environ.get("APP_ENV") == "production" else "/openapi.json",
+)
+
+REGISTRATION_RESPONSE = {"detail": "Pokud je možné účet vytvořit, pošleme ověřovací e-mail."}
 
 
 class RegisterInput(BaseModel):
@@ -233,13 +239,13 @@ def register(data: RegisterInput):
                 code = issue_challenge(conn, account_id)
     except psycopg.errors.UniqueViolation:
         # Do not disclose if an email address is already registered.
-        return {"detail": "Pokud je možné účet vytvořit, pošleme ověřovací e-mail."}
+        return REGISTRATION_RESPONSE
     try:
         send_verification(email, code)
     except Exception:
         # Existing unverified account is recoverable through /auth/resend-verification.
         raise HTTPException(503, "Ověřovací e-mail se nepodařilo odeslat")
-    return {"detail": "Ověřovací kód byl odeslán e-mailem."}
+    return REGISTRATION_RESPONSE
 
 
 @app.post("/auth/resend-verification", status_code=202)
@@ -247,17 +253,23 @@ def resend(data: ResendInput):
     email = normalized_email(str(data.email))
     with app.state.pool.connection() as conn:
         with conn.transaction():
-            # Prevent unbounded rapid resend for same account.
+            # Lock the account first. A second concurrent resend waits for this
+            # transaction and then checks cooldown against the committed challenge.
             account = conn.execute(
                 """SELECT a.id FROM accounts a JOIN account_password_credentials c
                    ON c.account_id=a.id WHERE lower(btrim(a.email))=%s
                    AND c.email_verified_at IS NULL AND a.deleted_at IS NULL
-                   AND NOT EXISTS (
-                     SELECT 1 FROM auth_email_challenges h
-                     WHERE h.account_id=a.id AND h.created_at > now()-interval '60 seconds'
-                   )""", (email,)
+                   FOR UPDATE OF a""", (email,)
             ).fetchone()
-            code = issue_challenge(conn, account["id"]) if account else None
+            code = None
+            if account:
+                recent = conn.execute(
+                    """SELECT 1 FROM auth_email_challenges
+                       WHERE account_id=%s AND created_at > now()-interval '60 seconds'
+                       LIMIT 1""", (account["id"],)
+                ).fetchone()
+                if not recent:
+                    code = issue_challenge(conn, account["id"])
     if code:
         try:
             send_verification(email, code)
