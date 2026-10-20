@@ -33,8 +33,10 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
             onResult(fuel.add(id, date, km, milliLiters, cents, full, note))
         }
     }
-    fun addVehicle(name: String, make: String, model: String) {
-        viewModelScope.launch { repository.addFirstVehicle(name, make, model) }
+    fun addVehicle(name: String, make: String, model: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            onResult(repository.addVehicle(name, make, model, activeAccount.value))
+        }
     }
 
     fun saveVehicle(
