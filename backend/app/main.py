@@ -14,6 +14,7 @@ import ssl
 from email.message import EmailMessage
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
 
 import psycopg
@@ -554,3 +555,90 @@ def set_primary_vehicle(data: VehiclePrimaryRequest, user: dict = Depends(requir
                 (data.vehicle_id, user["id"])
             )
     return {"primary_vehicle_id": str(data.vehicle_id)}
+
+
+class FuelSyncItem(BaseModel):
+    id: UUID
+    vehicle_id: UUID
+    filled_at: datetime
+    odometer_km: int = Field(ge=0)
+    liters_milli: int = Field(gt=0)
+    total_price_cents: int = Field(ge=0)
+    full_tank: bool
+    note: str = Field(default="", max_length=4000)
+
+
+class FuelSyncRequest(BaseModel):
+    entries: list[FuelSyncItem] = Field(max_length=200)
+
+
+@app.get("/fuel/sync")
+def download_fuel(user: dict = Depends(require_user)):
+    # Only the owner can retrieve this ledger; driver sharing will be a
+    # separate permission-aware endpoint in a later milestone.
+    with app.state.pool.connection() as conn:
+        rows = conn.execute(
+            """SELECT f.id,f.vehicle_id,f.fueled_at,f.odometer_km,
+                      f.quantity,f.total_cost,f.is_full_tank,f.note
+               FROM fuel_entries f JOIN vehicles v ON v.id=f.vehicle_id
+               WHERE v.owner_account_id=%s AND v.deleted_at IS NULL
+                 AND f.deleted_at IS NULL
+               ORDER BY f.fueled_at ASC,f.id ASC""",
+            (user["id"],)
+        ).fetchall()
+    return {"entries": [
+        {"id":str(r["id"]), "vehicle_id":str(r["vehicle_id"]),
+         "filled_at":r["fueled_at"].isoformat(),
+         "odometer_km":int(r["odometer_km"]),
+         "liters_milli":int((r["quantity"]*1000).to_integral_value(rounding=ROUND_HALF_UP)),
+         "total_price_cents":int((r["total_cost"]*100).to_integral_value(rounding=ROUND_HALF_UP)),
+         "full_tank":r["is_full_tank"] or False, "note":r["note"] or ""}
+        for r in rows
+    ]}
+
+
+@app.post("/fuel/sync")
+def upload_fuel(data: FuelSyncRequest, user: dict = Depends(require_user)):
+    if len({x.id for x in data.entries}) != len(data.entries):
+        raise HTTPException(422, "Duplicitní ID tankování v dávce")
+    if len(data.entries) == 0:
+        return {"created":0}
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (user["id"],))
+            ids = list({x.vehicle_id for x in data.entries})
+            allowed_rows = conn.execute(
+                """SELECT v.id, s.owner_can_interact FROM vehicles v
+                   JOIN vehicle_effective_state s ON s.vehicle_id=v.id
+                   WHERE v.id=ANY(%s) AND v.owner_account_id=%s
+                     AND v.deleted_at IS NULL""",
+                (ids,user["id"])
+            ).fetchall()
+            access = {r["id"]:r["owner_can_interact"] for r in allowed_rows}
+            if any(not access.get(i,False) for i in ids):
+                raise HTTPException(403, "Vozidlo není v tomto tarifu dostupné")
+            incoming = [v.id for v in data.entries]
+            owned_existing = conn.execute(
+                """SELECT f.id,v.owner_account_id FROM fuel_entries f
+                   JOIN vehicles v ON v.id=f.vehicle_id WHERE f.id=ANY(%s)""",
+                (incoming,)
+            ).fetchall()
+            if any(r["owner_account_id"]!=user["id"] for r in owned_existing):
+                raise HTTPException(409, "ID záznamu už patří jinému účtu")
+            created=0
+            for x in data.entries:
+                quantity = Decimal(x.liters_milli)/1000
+                total = Decimal(x.total_price_cents)/100
+                per_unit = (total/quantity).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                inserted = conn.execute(
+                    """INSERT INTO fuel_entries
+                       (id,vehicle_id,created_by_account_id,fueled_at,odometer_km,
+                        fuel_type,quantity,quantity_unit,price_per_unit,total_cost,
+                        currency_code,is_full_tank,note)
+                       VALUES (%s,%s,%s,%s,%s,'OTHER',%s,'L',%s,%s,'CZK',%s,%s)
+                       ON CONFLICT (id) DO NOTHING RETURNING id""",
+                    (x.id,x.vehicle_id,user["id"],x.filled_at,
+                     x.odometer_km,quantity,per_unit,total,x.full_tank,x.note)
+                ).fetchone()
+                created += int(inserted is not None)
+    return {"created":created}
