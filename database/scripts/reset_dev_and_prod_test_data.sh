@@ -61,18 +61,23 @@ BEGIN;
 DO $$
 DECLARE
   targets text;
-  forbidden text;
+  saved_catalog_count bigint;
 BEGIN
+  CREATE TEMP TABLE preserved_expense_categories ON COMMIT DROP AS
+    SELECT * FROM public.expense_categories WHERE owner_account_id IS NULL;
+  SELECT count(*) INTO saved_catalog_count FROM preserved_expense_categories;
   SELECT string_agg(format('%I.%I', schemaname, tablename), ', ' ORDER BY tablename)
     INTO targets
   FROM pg_tables
   WHERE schemaname = 'public'
-    AND tablename NOT IN ('permission_catalog', 'subscription_plans', 'expense_categories')
+    AND tablename NOT IN ('permission_catalog', 'subscription_plans')
     AND tablename NOT LIKE 'schema_migrations%';
   IF targets IS NULL THEN RAISE EXCEPTION 'No target tables found'; END IF;
   EXECUTE 'TRUNCATE TABLE ' || targets || ' RESTART IDENTITY';
-  -- Keep shared expense categories, remove account-owned categories.
-  DELETE FROM public.expense_categories WHERE owner_account_id IS NOT NULL;
+  INSERT INTO public.expense_categories SELECT * FROM preserved_expense_categories;
+  IF (SELECT count(*) FROM public.expense_categories) <> saved_catalog_count
+    OR EXISTS(SELECT 1 FROM public.expense_categories WHERE owner_account_id IS NOT NULL)
+  THEN RAISE EXCEPTION 'Shared expense categories restore failed'; END IF;
   IF (SELECT count(*) FROM public.accounts) <> 0
     OR (SELECT count(*) FROM public.vehicles) <> 0
     OR (SELECT count(*) FROM public.vehicle_local_origins) <> 0
