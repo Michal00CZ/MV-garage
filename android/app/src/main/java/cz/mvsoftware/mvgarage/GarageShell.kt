@@ -43,6 +43,22 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     var mergeChoices by remember { mutableStateOf<List<RemoteVehicle>?>(null) }
     var syncError by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
+
+    suspend fun reconcileFuel(account: String) {
+        val snapshot = vm.syncSnapshot().filter { it.syncAccount == account && it.serverId != null }
+        val byLocalId = snapshot.associate { it.id to requireNotNull(it.serverId) }
+        val byServerId = snapshot.associate { requireNotNull(it.serverId) to it.id }
+        val localEntries = vm.fuelSnapshot().filter { byLocalId.containsKey(it.vehicleId) }
+        // Immutable record IDs make this safe to replay after network timeouts.
+        // Upload only active vehicles; locked vehicles remain read-only.
+        val active = snapshot.filter { it.canInteract }.map { it.id }.toSet()
+        auth.uploadFuel(localEntries.filter { it.vehicleId in active }, byLocalId)
+        val downloaded = auth.downloadFuel().mapNotNull { (serverId, entry) ->
+            byServerId[serverId]?.let { entry.copy(vehicleId = it) }
+        }
+        vm.acceptFuelRemote(downloaded)
+    }
+
     LaunchedEffect(auth.user?.email) {
         val account = auth.user?.email
         vm.setVisibleAccount(account)
@@ -60,8 +76,12 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 remote.isEmpty() && pending.isNotEmpty() -> {
                     auth.importVehicles(pending)
                     vm.acceptRemote(account, auth.listRemoteVehicles())
+                    reconcileFuel(account)
                 }
-                pending.isEmpty() -> vm.acceptRemote(account, remote)
+                pending.isEmpty() -> {
+                    vm.acceptRemote(account, remote)
+                    reconcileFuel(account)
+                }
                 else -> mergeChoices = remote
             }
         } catch (e: Exception) {
@@ -120,6 +140,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                             if (target == null) throw AuthFailure("Primární vozidlo nebylo nalezeno.")
                             auth.choosePrimary(target)
                             vm.acceptRemote(account ?: return@launch, auth.listRemoteVehicles())
+                            reconcileFuel(account)
                         } catch (e: Exception) {
                             syncError = e.message ?: "Synchronizace se nezdařila."
                         }
@@ -218,7 +239,13 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
                 ) { entry ->
                     val id = entry.arguments?.getString("id").orEmpty()
-                    FuelEntryPage(vm, id, onBack = { nav.popBackStack() })
+                    FuelEntryPage(vm, id, onBack = { nav.popBackStack() }, onSaved = {
+                        val account = auth.user?.email
+                        if (account != null) scope.launch {
+                            try { reconcileFuel(account) }
+                            catch (e: Exception) { syncError = e.message ?: "Tankování zůstalo v telefonu." }
+                        }
+                    })
                 }
             }
 
@@ -455,7 +482,7 @@ private fun RecordsPage(vm: GarageViewModel, vehicleId: String?, name: String?) 
 }
 
 @Composable
-private fun FuelEntryPage(vm: GarageViewModel, id: String, onBack: () -> Unit) {
+private fun FuelEntryPage(vm: GarageViewModel, id: String, onBack: () -> Unit, onSaved: () -> Unit = {}) {
     BackHandler(onBack = onBack)
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -463,6 +490,6 @@ private fun FuelEntryPage(vm: GarageViewModel, id: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TextButton(onClick = onBack) { Text("← Zpět") }
-        FuelEditor(id, vm, onSaved = onBack)
+        FuelEditor(id, vm, onSaved = { onSaved(); onBack() })
     }
 }
