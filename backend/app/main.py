@@ -646,4 +646,13 @@ def upload_fuel(data: FuelSyncRequest, user: dict = Depends(require_user)):
                      x.odometer_km,quantity,per_unit,total,x.full_tank,x.note)
                 ).fetchone()
                 created += int(inserted is not None)
+                if inserted is not None:
+                    conn.execute(
+                        """UPDATE vehicles SET
+                             odometer_km=GREATEST(odometer_km,%s),
+                             updated_at=now(),version=version+1
+                           WHERE id=%s AND owner_account_id=%s
+                             AND odometer_km<%s""",
+                        (x.odometer_km,x.vehicle_id,user["id"],x.odometer_km)
+                    )
     return {"created":created}
