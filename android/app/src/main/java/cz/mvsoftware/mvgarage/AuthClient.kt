@@ -167,6 +167,41 @@ class AuthClient(context: Context) {
         if (items.length() == 0) 0 else call("/vehicles/import", JSONObject().put("vehicles", items), bearer)
             .getInt("created")
     }
+    suspend fun uploadFuel(entries: List<cz.mvsoftware.mvgarage.data.FuelEntry>,
+        vehicleIds: Map<String, String>): Int {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        var created = 0
+        for (part in entries.filter { vehicleIds.containsKey(it.vehicleId) }.chunked(100)) {
+            val array = JSONArray()
+            part.forEach { e ->
+                array.put(JSONObject().put("id", e.id)
+                    .put("vehicle_id", vehicleIds.getValue(e.vehicleId))
+                    .put("filled_at", java.time.Instant.ofEpochMilli(e.filledAt).toString())
+                    .put("odometer_km", e.odometerKm)
+                    .put("liters_milli", e.litersMilli)
+                    .put("total_price_cents", e.totalPriceCents)
+                    .put("full_tank", e.fullTank).put("note", e.note))
+            }
+            created += call("/fuel/sync", JSONObject().put("entries", array), bearer)
+                .getInt("created")
+        }
+        return created
+    }
+    suspend fun downloadFuel(): List<Pair<String, cz.mvsoftware.mvgarage.data.FuelEntry>> {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val array = call("/fuel/sync", bearer = bearer).getJSONArray("entries")
+        return (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            val vehicleServerId = o.getString("vehicle_id")
+            vehicleServerId to cz.mvsoftware.mvgarage.data.FuelEntry(
+                id = o.getString("id"), vehicleId = vehicleServerId,
+                filledAt = java.time.Instant.parse(o.getString("filled_at")).toEpochMilli(),
+                odometerKm = o.getLong("odometer_km"),
+                litersMilli = o.getLong("liters_milli"),
+                totalPriceCents = o.getLong("total_price_cents"),
+                fullTank = o.getBoolean("full_tank"), note = o.optString("note"))
+        }
+    }
     suspend fun logout() = execute {
         token()?.let { call("/auth/logout", bearer = it) }
         prefs.edit().remove("session").apply()
