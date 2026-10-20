@@ -77,6 +77,17 @@ if [[ "$columns" == 0 && "$origins" == f ]]; then
 elif [[ "$columns" != 4 || "$origins" != t ]]; then
   echo "Inconsistent PROD schema; refused"; exit 1
 fi
+# Fuel syncing uses the existing operations table from migration 003.
+# Grant only its required owner-ledger read/append permissions (no UPDATE/DELETE).
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d mv_garage_prod <<'SQL'
+GRANT SELECT, INSERT ON TABLE public.fuel_entries TO mv_garage_prod_api;
+DO $
+BEGIN
+ IF NOT has_table_privilege('mv_garage_prod_api', 'public.fuel_entries', 'SELECT')
+ OR NOT has_table_privilege('mv_garage_prod_api', 'public.fuel_entries', 'INSERT')
+ THEN RAISE EXCEPTION 'API fuel permissions unavailable'; END IF;
+END $;
+SQL
 # Migration 011 was applied by mvpostgres; grant the API role narrow rights
 # on the new mapping table. Idempotent and limited to this single relation.
 echo "Checking vehicle import mapping table privileges in mv_garage_prod"
