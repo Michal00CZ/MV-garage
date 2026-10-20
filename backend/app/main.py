@@ -619,12 +619,15 @@ def upload_fuel(data: FuelSyncRequest, user: dict = Depends(require_user)):
                 raise HTTPException(403, "Vozidlo není v tomto tarifu dostupné")
             incoming = [v.id for v in data.entries]
             owned_existing = conn.execute(
-                """SELECT f.id,v.owner_account_id FROM fuel_entries f
+                """SELECT f.id,f.vehicle_id,v.owner_account_id FROM fuel_entries f
                    JOIN vehicles v ON v.id=f.vehicle_id WHERE f.id=ANY(%s)""",
                 (incoming,)
             ).fetchall()
             if any(r["owner_account_id"]!=user["id"] for r in owned_existing):
                 raise HTTPException(409, "ID záznamu už patří jinému účtu")
+            requested_vehicles = {x.id:x.vehicle_id for x in data.entries}
+            if any(requested_vehicles[r["id"]] != r["vehicle_id"] for r in owned_existing):
+                raise HTTPException(409, "ID tankování už je přiřazené jinému vozidlu")
             created=0
             for x in data.entries:
                 quantity = Decimal(x.liters_milli)/1000
