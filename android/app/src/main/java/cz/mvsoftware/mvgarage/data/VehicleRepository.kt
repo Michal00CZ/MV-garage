@@ -26,11 +26,16 @@ class VehicleRepository(private val dao: VehicleDao) {
     val vehicles = dao.observeVehicles()
     fun observeVehicle(id: String) = dao.observeVehicle(id)
 
-    // Offline school prototype: first vehicle is free; future server manages entitlements.
-    suspend fun addFirstVehicle(name: String, make: String, model: String): Boolean {
-        if (name.isBlank() || dao.count() != 0) return false
+    // Keep additional vehicles as local copies for future sync, even on Free.
+    // Only the primary vehicle is accessible without a paid entitlement.
+    suspend fun addVehicle(name: String, make: String, model: String, account: String?): Boolean {
+        if (name.isBlank()) return false
+        val existing = dao.all()
+        val scoped = existing.filter { it.syncAccount == null || it.syncAccount == account }
+        val primary = scoped.none { it.isPrimary }
         dao.insert(VehicleEntity(name = name.trim(), make = make.trim(),
-            model = model.trim(), isPrimary = true))
+            model = model.trim(), isPrimary = primary,
+            canInteract = primary, syncAccount = account))
         return true
     }
 
