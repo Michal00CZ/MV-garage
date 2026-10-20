@@ -2,6 +2,7 @@ package cz.mvsoftware.mvgarage.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
@@ -10,6 +11,12 @@ interface FuelDao {
     @Query("SELECT * FROM fuel_entries WHERE vehicleId = :vehicleId ORDER BY filledAt DESC, odometerKm DESC")
     fun observe(vehicleId: String): Flow<List<FuelEntry>>
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entry: FuelEntry)
+
+    @Query("SELECT * FROM fuel_entries ORDER BY filledAt ASC")
+    suspend fun all(): List<FuelEntry>
+
+    @Query("SELECT id FROM fuel_entries")
+    suspend fun allIds(): List<String>
 }
