@@ -77,7 +77,7 @@ fun AccountProfilePage(vm: GarageViewModel, auth: AuthClient, onBack: () -> Unit
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
                 Text(if (auth.user == null) "Free • lokální režim" else "Přihlášený účet • lokální data", color = accent)
-                Text("Vozidla se po přihlášení synchronizují s účtem. Tankování zůstává lokální.",
+                Text("Vozidla se po přihlášení synchronizují s účtem. Tankování se synchronizuje po přihlášení a při přidání nového záznamu.",
                     color = muted)
             }
         }
@@ -97,7 +97,7 @@ fun AccountProfilePage(vm: GarageViewModel, auth: AuthClient, onBack: () -> Unit
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Centrální synchronizace")
-                Text("Automatická synchronizace vozidel po přihlášení. Tankování zůstává v telefonu.",
+                Text("Automatická synchronizace vozidel po přihlášení. Tankování se ukládá lokálně a automaticky přenáší.",
                     color = muted, fontSize = 12.sp)
                 HorizontalDivider(color = Color(0xFF303030))
                 Text("Google Drive záloha")
