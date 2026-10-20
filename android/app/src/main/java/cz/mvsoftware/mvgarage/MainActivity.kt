@@ -67,6 +67,8 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var make by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
+    var addError by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -146,35 +148,41 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
 
     if (showAdd) {
         AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text(if (vehicles.isEmpty()) "Přidat auto do garáže" else "Další vozidlo") },
+            onDismissRequest = { if (!adding) showAdd = false },
+            title = { Text("Přidat auto do garáže") },
             text = {
-                if (vehicles.isNotEmpty()) {
-                    Text("Free verze zatím umožňuje jedno aktivní vozidlo. " +
-                        "Další vozidla budou dostupná s Premium.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(name, { name = it },
-                            label = { Text("Název") }, singleLine = true)
-                        OutlinedTextField(make, { make = it },
-                            label = { Text("Značka") }, singleLine = true)
-                        OutlinedTextField(model, { model = it },
-                            label = { Text("Model") }, singleLine = true)
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Všechna vozidla budou zachována. Ve Free je aktivní jen primární vozidlo.",
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(name, { name = it },
+                        label = { Text("Název *") }, singleLine = true)
+                    OutlinedTextField(make, { make = it },
+                        label = { Text("Značka") }, singleLine = true)
+                    OutlinedTextField(model, { model = it },
+                        label = { Text("Model") }, singleLine = true)
+                    if (addError) Text("Vozidlo se nepodařilo uložit.",
+                        color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
-                if (vehicles.isEmpty()) {
-                    TextButton(enabled = name.isNotBlank(), onClick = {
-                        vm.addVehicle(name, make, model)
-                        showAdd = false
-                    }) { Text("Přidat") }
-                } else {
-                    TextButton(onClick = { showAdd = false }) { Text("Rozumím") }
-                }
+                TextButton(enabled = name.isNotBlank() && !adding, onClick = {
+                    adding = true
+                    addError = false
+                    vm.addVehicle(name, make, model) { success ->
+                        adding = false
+                        if (success) {
+                            showAdd = false
+                            name = ""
+                            make = ""
+                            model = ""
+                        } else {
+                            addError = true
+                        }
+                    }
+                }) { Text(if (adding) "Ukládám…" else "Přidat") }
             },
             dismissButton = {
-                if (vehicles.isEmpty()) TextButton(onClick = { showAdd = false }) {
+                TextButton(enabled = !adding, onClick = { showAdd = false }) {
                     Text("Zrušit")
                 }
             }
