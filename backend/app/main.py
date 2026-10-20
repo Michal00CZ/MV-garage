@@ -581,7 +581,9 @@ def download_fuel(user: dict = Depends(require_user)):
             """SELECT f.id,f.vehicle_id,f.fueled_at,f.odometer_km,
                       f.quantity,f.total_cost,f.is_full_tank,f.note
                FROM fuel_entries f JOIN vehicles v ON v.id=f.vehicle_id
+               JOIN vehicle_effective_state st ON st.vehicle_id=v.id
                WHERE v.owner_account_id=%s AND v.deleted_at IS NULL
+                 AND st.owner_can_interact
                  AND f.deleted_at IS NULL
                ORDER BY f.fueled_at ASC,f.id ASC""",
             (user["id"],)
