@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -88,6 +90,20 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             syncError = e.message ?: "Synchronizace se nezdařila. Lokální data jsou zachována."
         } finally {
             syncing = false
+        }
+    }
+    // Retry pending offline records when the user brings the app foreground.
+    // Record UUIDs make repeated uploads safe.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val account = auth.user?.email
+        if (account != null && !syncing && mergeChoices == null) {
+            scope.launch {
+                try { reconcileFuel(account) }
+                catch (_: Exception) {
+                    // Offline is expected: local entries are never discarded.
+                    // The next resume/login or successful entry save retries.
+                }
+            }
         }
     }
     val choices = mergeChoices
