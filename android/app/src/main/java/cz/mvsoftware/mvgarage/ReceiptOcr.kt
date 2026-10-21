@@ -29,7 +29,7 @@ object ReceiptParser {
     fun parse(raw: String): ReceiptValues {
         val lines = raw.lines().map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotBlank() }
         val joined = lines.joinToString(" ")
-        val dateMatch = Regex("""\b(\d{1,2})[./-](\d{1,2})[./-](20\d{2})\b""")
+        val dateMatch = Regex("""\b(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(20\d{2})\b""")
             .find(joined)
         val date = dateMatch?.let {
             runCatching {
@@ -85,7 +85,7 @@ object ReceiptParser {
         val candidateNumbers = if (quantityIndex >= 0) {
             (lines.subList((quantityIndex - 8).coerceAtLeast(0), quantityIndex) +
                 listOf(lines[quantityIndex].replaceFirst(quantityRegex, " ")) +
-                lines.drop(quantityIndex + 1).take(2))
+                lines.drop(quantityIndex + 1).take(5))
                 .flatMap { line ->
                     numberRegex.findAll(line).mapNotNull {
                         normalized(it.groupValues[1])
