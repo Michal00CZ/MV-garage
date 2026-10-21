@@ -367,7 +367,7 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         onClick = {
             saving = true
             vm.saveVehicle(vehicle.id, name, make, model, plate, normalizedVin,
-                parsedYear, engine, fuel, parsedKm ?: 0L, notes) { ok ->
+                parsedYear, engine, primaryEnergy, parsedKm ?: 0L, notes) { ok ->
                 saving = false
                 error = !ok
                 if (ok) onSaved()
