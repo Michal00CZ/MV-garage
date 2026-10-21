@@ -98,6 +98,8 @@ fun FuelHistory(vehicleId: String, vm: GarageViewModel) {
 fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "", onSaved: () -> Unit) {
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
     var clock by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0).toString()) }
+    var dateEdited by remember { mutableStateOf(false) }
+    var timeEdited by remember { mutableStateOf(false) }
     var km by remember { mutableStateOf("") }
     var liters by remember { mutableStateOf("") }
     var total by remember { mutableStateOf("") }
@@ -114,7 +116,12 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     }
     var grade by remember { mutableStateOf("N95") }
     LaunchedEffect(chosen) {
-        grade = when(chosen) { "PETROL" -> "N95"; "DIESEL" -> "B7"; else -> "" }
+        val validGrades = if (chosen == "PETROL") setOf("N95","N98","N100","OTHER")
+            else if (chosen == "DIESEL") setOf("B7","B10","XTL","OTHER")
+            else emptySet()
+        if (grade !in validGrades) grade = when(chosen) {
+            "PETROL" -> "N95"; "DIESEL" -> "B7"; else -> ""
+        }
     }
     var premium by remember { mutableStateOf(false) }
     var brand by remember { mutableStateOf("") }
@@ -179,8 +186,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             recognizer.process(InputImage.fromFilePath(context, android.net.Uri.fromFile(File(receiptPath))))
                 .addOnSuccessListener { result ->
                     val v = ReceiptParser.parse(result.text)
-                    if (v.date != null && date == LocalDate.now().toString()) date = v.date
-                    if (v.time != null && clock == LocalTime.now().withSecond(0).withNano(0).toString()) clock = v.time
+                    if (v.date != null && !dateEdited) date = v.date
+                    if (v.time != null && !timeEdited) clock = v.time
                     if (liters.isBlank()) v.quantity?.let { liters = it }
                     if (unitPrice.isBlank()) v.unitPrice?.let { unitPrice = it }
                     if (total.isBlank()) v.total?.let { total = it }
@@ -336,9 +343,9 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             modifier = Modifier.fillMaxWidth())
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(date, { date = it }, label = { Text("Datum") },
+        OutlinedTextField(date, { date = it; dateEdited = true }, label = { Text("Datum") },
             singleLine = true, modifier = Modifier.weight(1.45f))
-        OutlinedTextField(clock, { clock = it }, label = { Text("Čas") },
+        OutlinedTextField(clock, { clock = it; timeEdited = true }, label = { Text("Čas") },
             singleLine = true, modifier = Modifier.weight(1f))
     }
     OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km)") },
