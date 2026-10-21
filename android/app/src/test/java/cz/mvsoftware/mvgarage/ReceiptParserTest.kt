@@ -49,4 +49,29 @@ class ReceiptParserTest {
         assertEquals(null, v.unitPrice)
         assertEquals(null, v.total)
     }
+
+    @Test fun mlKitReturnsSeparateColumnsAndPrice() {
+        val receipt = """
+            TOMEGAS s.r.o.
+            ČS LPG TOMEGAS
+            Datum a čas: 21.10.2026, 6:55:18
+            Množství
+            Cena/MJ
+            Celkem
+            (A) 21,0% LPG
+            38,80 L
+            x
+            22,90
+            =
+            888,60
+            Celkem k úhradě:
+            888,60 Kč
+            PLATEBNÍ KARTA
+            Sazba: 2,15 Kč/1,00 L
+        """.trimIndent()
+        val v = ReceiptParser.parse(receipt)
+        assertEquals("38.8", v.quantity)
+        assertEquals("22.9", v.unitPrice)
+        assertEquals("888.60", v.total)
+    }
 }
