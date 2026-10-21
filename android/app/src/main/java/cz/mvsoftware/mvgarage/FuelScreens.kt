@@ -267,12 +267,13 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true, modifier = Modifier.weight(1f))
     }
-    Row {
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Checkbox(checked = free, onCheckedChange = {
             free = it
             if (it) { total = "0"; unitPrice = "0" }
         })
-        Text("Tankování / nabíjení zdarma")
+        Text(if (electric) "Nabíjení zdarma" else "Tankování zdarma",
+            style = MaterialTheme.typography.bodySmall)
     }
     val computedTotal = runCatching {
         BigDecimal(liters.replace(',', '.')).multiply(
@@ -288,16 +289,21 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         label = { Text("Celkem Kč") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(modifier = Modifier.weight(if (electric) 1f else 1.2f),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Checkbox(checked = skipLevels, onCheckedChange = { skipLevels = it })
-            Text("Nezadávat úroveň", style = MaterialTheme.typography.bodySmall)
+            Text(if (electric) "Nezadávat úroveň baterie" else "Nezadávat úroveň nádrže",
+                style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                modifier = Modifier.weight(1f))
         }
         if (!electric) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(modifier = Modifier.weight(0.8f),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Checkbox(checked = full, onCheckedChange = { full = it })
-                Text("Plná nádrž", style = MaterialTheme.typography.bodySmall)
+                Text("Plná nádrž", style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, modifier = Modifier.weight(1f))
             }
         }
     }
