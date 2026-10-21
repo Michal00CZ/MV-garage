@@ -255,6 +255,14 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
     var fuel by remember(vehicle.id) { mutableStateOf(vehicle.fuelType) }
     var km by remember(vehicle.id) { mutableStateOf(vehicle.odometerKm.toString()) }
     var notes by remember(vehicle.id) { mutableStateOf(vehicle.notes) }
+    var primaryEnergy by remember(vehicle.id) { mutableStateOf(vehicle.fuelType.uppercase().takeIf { it in setOf("PETROL","DIESEL","LPG","CNG","ELECTRICITY","HYDROGEN","OTHER") } ?: "PETROL") }
+    var secondaryEnergy by remember(vehicle.id) { mutableStateOf(vehicle.secondaryFuelType) }
+    var capacity by remember(vehicle.id) { mutableStateOf(if (vehicle.primaryCapacityMilli > 0) (vehicle.primaryCapacityMilli / 1000.0).toString() else "") }
+    var secondaryCapacity by remember(vehicle.id) { mutableStateOf(if (vehicle.secondaryCapacityMilli > 0) (vehicle.secondaryCapacityMilli / 1000.0).toString() else "") }
+    var energyRange by remember(vehicle.id) { mutableStateOf(vehicle.primaryRangeKm.takeIf { it > 0 }?.toString().orEmpty()) }
+    var secondaryRange by remember(vehicle.id) { mutableStateOf(vehicle.secondaryRangeKm.takeIf { it > 0 }?.toString().orEmpty()) }
+    var energyError by remember { mutableStateOf(false) }
+
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
 
@@ -283,8 +291,69 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(engine, { engine = it }, label = { Text("Motorizace") },
         modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(fuel, { fuel = it }, label = { Text("Druh paliva") },
-        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Text("Zdroje energie (1–2)", style = MaterialTheme.typography.titleMedium)
+    val energyOptions = listOf("PETROL" to "Benzín", "DIESEL" to "Nafta",
+        "LPG" to "LPG", "CNG" to "CNG", "ELECTRICITY" to "Elektřina",
+        "HYDROGEN" to "Vodík", "OTHER" to "Jiné")
+    var primaryOpen by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = primaryOpen, onExpandedChange = { primaryOpen = it }) {
+        OutlinedTextField(energyOptions.firstOrNull { it.first == primaryEnergy }?.second.orEmpty(),
+            {}, readOnly = true, label = { Text("Primární zdroj") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = primaryOpen) },
+            modifier = Modifier.menuAnchor().fillMaxWidth())
+        ExposedDropdownMenu(expanded = primaryOpen, onDismissRequest = { primaryOpen = false }) {
+            energyOptions.forEach { (id, title) ->
+                DropdownMenuItem(text = { Text(title) }, onClick = {
+                    primaryEnergy = id
+                    if (secondaryEnergy == id) secondaryEnergy = ""
+                    primaryOpen = false
+                })
+            }
+        }
+    }
+    OutlinedTextField(capacity, { capacity = it },
+        label = { Text("Kapacita primární nádrže / baterie (" + if (primaryEnergy == "ELECTRICITY") "kWh)" else if (primaryEnergy in listOf("CNG","HYDROGEN")) "kg)" else "l)") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+    if (primaryEnergy == "ELECTRICITY") {
+        OutlinedTextField(energyRange, { energyRange = it }, label = { Text("Dojezd baterie při 100 % (km)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+    }
+    var secondaryOpen by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = secondaryOpen, onExpandedChange = { secondaryOpen = it }) {
+        OutlinedTextField(if (secondaryEnergy.isBlank()) "Bez druhého zdroje" else energyOptions.firstOrNull { it.first == secondaryEnergy }?.second.orEmpty(),
+            {}, readOnly = true, label = { Text("Sekundární zdroj") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = secondaryOpen) },
+            modifier = Modifier.menuAnchor().fillMaxWidth())
+        ExposedDropdownMenu(expanded = secondaryOpen, onDismissRequest = { secondaryOpen = false }) {
+            DropdownMenuItem(text = { Text("Bez druhého zdroje") }, onClick = { secondaryEnergy = ""; secondaryOpen = false })
+            energyOptions.filter { it.first != primaryEnergy }.forEach { (id, title) ->
+                DropdownMenuItem(text = { Text(title) }, onClick = { secondaryEnergy = id; secondaryOpen = false })
+            }
+        }
+    }
+    if (secondaryEnergy.isNotBlank()) {
+        OutlinedTextField(secondaryCapacity, { secondaryCapacity = it },
+            label = { Text("Kapacita druhé nádrže / baterie (" + if (secondaryEnergy == "ELECTRICITY") "kWh)" else if (secondaryEnergy in listOf("CNG","HYDROGEN")) "kg)" else "l)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        if (secondaryEnergy == "ELECTRICITY") {
+            OutlinedTextField(secondaryRange, { secondaryRange = it },
+                label = { Text("Dojezd druhé baterie při 100 % (km)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        }
+    }
+    if (energyError) Text("Zkontroluj kapacity a dojezd zdrojů.", color = MaterialTheme.colorScheme.error)
+    Button(onClick = {
+        fun milli(value: String): Long? = runCatching {
+            java.math.BigDecimal(value.replace(',', '.')).multiply(java.math.BigDecimal(1000)).longValueExact()
+        }.getOrNull()
+        val c = milli(capacity) ?: 0L
+        val sc = if (secondaryEnergy.isBlank()) 0L else milli(secondaryCapacity) ?: 0L
+        vm.saveEnergy(vehicle.id, primaryEnergy, secondaryEnergy, c, sc,
+            energyRange.toLongOrNull() ?: 0L, secondaryRange.toLongOrNull() ?: 0L) {
+            energyError = !it
+        }
+    }, modifier = Modifier.fillMaxWidth()) { Text("Uložit zdroje energie") }
+
     OutlinedTextField(km, { km = it }, label = { Text("Aktuální nájezd (km)") },
         isError = parsedKm == null || parsedKm < 0,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
