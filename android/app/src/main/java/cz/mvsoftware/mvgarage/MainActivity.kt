@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import cz.mvsoftware.mvgarage.data.VehicleEntity
+import cz.mvsoftware.mvgarage.data.EnergySetup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -69,6 +70,22 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
     var model by remember { mutableStateOf("") }
     var addError by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var addEnergy by remember { mutableStateOf("PETROL") }
+    var addSecondary by remember { mutableStateOf("") }
+    var addCapacity by remember { mutableStateOf("") }
+    var addSecondaryCapacity by remember { mutableStateOf("") }
+    var addRange by remember { mutableStateOf("") }
+    var addSecondaryRange by remember { mutableStateOf("") }
+    val options = listOf("PETROL" to "Benzín", "DIESEL" to "Nafta",
+        "LPG" to "LPG", "CNG" to "CNG", "ELECTRICITY" to "Elektřina",
+        "HYDROGEN" to "Vodík", "OTHER" to "Jiné")
+    fun parseCapacity(value: String): Long = runCatching {
+        java.math.BigDecimal(value.trim().replace(',', '.'))
+            .multiply(java.math.BigDecimal(1000)).longValueExact()
+    }.getOrDefault(0L)
+    val energySetup = EnergySetup(addEnergy, parseCapacity(addCapacity),
+        addRange.toLongOrNull() ?: 0L, addSecondary,
+        parseCapacity(addSecondaryCapacity), addSecondaryRange.toLongOrNull() ?: 0L)
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -151,7 +168,8 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
             onDismissRequest = { if (!adding) showAdd = false },
             title = { Text("Přidat auto do garáže") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Všechna vozidla budou zachována. Ve Free je aktivní jen primární vozidlo.",
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(name, { name = it },
@@ -160,15 +178,69 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                         label = { Text("Značka") }, singleLine = true)
                     OutlinedTextField(model, { model = it },
                         label = { Text("Model") }, singleLine = true)
+                    var primaryMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { primaryMenu = true }) {
+                            Text("Palivo: " + (options.firstOrNull { it.first == addEnergy }?.second ?: addEnergy))
+                        }
+                        DropdownMenu(expanded = primaryMenu, onDismissRequest = { primaryMenu = false }) {
+                            options.forEach { (key,label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    addEnergy = key
+                                    if (addSecondary == key) addSecondary = ""
+                                    primaryMenu = false
+                                })
+                            }
+                        }
+                    }
+                    OutlinedTextField(addCapacity, { addCapacity = it },
+                        label = { Text("Kapacita nádrže/baterie (" +
+                            (if (addEnergy == "ELECTRICITY") "kWh" else if (addEnergy in listOf("CNG","HYDROGEN")) "kg" else "l") + ") *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true)
+                    if (addEnergy == "ELECTRICITY") {
+                        OutlinedTextField(addRange, { addRange = it },
+                            label = { Text("Dojezd baterie (km) *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true)
+                    }
+                    var secondaryMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { secondaryMenu = true }) {
+                            Text("Druhý zdroj: " + if (addSecondary.isBlank()) "Žádný" else
+                                (options.firstOrNull { it.first == addSecondary }?.second ?: addSecondary))
+                        }
+                        DropdownMenu(expanded = secondaryMenu, onDismissRequest = { secondaryMenu = false }) {
+                            DropdownMenuItem(text = { Text("Žádný") }, onClick = {
+                                addSecondary = ""; secondaryMenu = false
+                            })
+                            options.filter { it.first != addEnergy }.forEach { (key,label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    addSecondary = key; secondaryMenu = false
+                                })
+                            }
+                        }
+                    }
+                    if (addSecondary.isNotBlank()) {
+                        OutlinedTextField(addSecondaryCapacity, { addSecondaryCapacity = it },
+                            label = { Text("Kapacita druhého zdroje (" +
+                                (if (addSecondary == "ELECTRICITY") "kWh" else if (addSecondary in listOf("CNG","HYDROGEN")) "kg" else "l") + ") *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true)
+                        if (addSecondary == "ELECTRICITY") OutlinedTextField(addSecondaryRange,
+                            { addSecondaryRange = it }, label = { Text("Dojezd druhé baterie (km) *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true)
+                    }
                     if (addError) Text("Vozidlo se nepodařilo uložit.",
                         color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank() && !adding, onClick = {
+                TextButton(enabled = name.isNotBlank() && energySetup.isValid() && !adding, onClick = {
                     adding = true
                     addError = false
-                    vm.addVehicle(name, make, model) { success ->
+                    vm.addVehicle(name, make, model, energySetup) { success ->
                         adding = false
                         if (success) {
                             showAdd = false
