@@ -314,9 +314,10 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                         style = MaterialTheme.typography.titleMedium)
                     val hasElectric = selectedVehicle?.fuelType == "ELECTRICITY" ||
                         selectedVehicle?.secondaryFuelType == "ELECTRICITY"
-                    val hasCombustion = selectedVehicle?.fuelType != "ELECTRICITY" ||
+                    val hasCombustion = selectedVehicle != null && (
+                        selectedVehicle.fuelType != "ELECTRICITY" ||
                         selectedVehicle.secondaryFuelType.isNotBlank() &&
-                        selectedVehicle.secondaryFuelType != "ELECTRICITY"
+                        selectedVehicle.secondaryFuelType != "ELECTRICITY")
                     if (hasCombustion) {
                         Button(
                             enabled = selectedVehicle?.canInteract == true,
