@@ -15,6 +15,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import cz.mvsoftware.mvgarage.data.FuelDetails
 
 private fun czMoney(cents: Long): String =
     String.format(Locale.forLanguageTag("cs-CZ"), "%.2f Kč", cents / 100.0)
@@ -55,6 +56,28 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
+    val vehicle by remember(vehicleId) { vm.observeVehicle(vehicleId) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var chosen by remember(vehicleId, vehicle?.fuelType) {
+        mutableStateOf(vehicle?.fuelType?.takeIf { it.isNotBlank() } ?: "PETROL")
+    }
+    var grade by remember { mutableStateOf("N95") }
+    var premium by remember { mutableStateOf(false) }
+    var brand by remember { mutableStateOf("") }
+    var free by remember { mutableStateOf(false) }
+    var levelsEnabled by remember { mutableStateOf(false) }
+    var levels by remember { mutableStateOf(20f..80f) }
+    var duration by remember { mutableStateOf("") }
+    var place by remember { mutableStateOf("") }
+    var payment by remember { mutableStateOf("") }
+    var unitPrice by remember { mutableStateOf("") }
+    val electric = chosen == "ELECTRICITY"
+    val unit = when(chosen) {
+        "ELECTRICITY" -> "kWh"
+        "CNG", "HYDROGEN" -> "kg"
+        else -> "l"
+    }
+
     val dateValue = runCatching { LocalDate.parse(date) }.getOrNull()
     val kmValue = km.toLongOrNull()
     val ml = runCatching {
@@ -68,18 +91,103 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     val valid = dateValue != null && kmValue != null && kmValue >= 0 &&
         ml != null && ml > 0 && cents != null && cents >= 0
 
-    Text("Nové tankování", style = MaterialTheme.typography.headlineSmall)
+    Text(if (electric) "Nové nabíjení" else "Nové tankování",
+        style = MaterialTheme.typography.headlineSmall)
+    val available = listOfNotNull(vehicle?.fuelType?.takeIf { it.isNotBlank() },
+        vehicle?.secondaryFuelType?.takeIf { it.isNotBlank() }).distinct()
+    if (available.size > 1) {
+        available.forEach { type ->
+            Row {
+                RadioButton(selected = chosen == type, onClick = { chosen = type })
+                Text(type)
+            }
+        }
+    }
+    if (chosen == "PETROL" || chosen == "DIESEL") {
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { expanded = true }) { Text("Palivo: $grade") }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                (if (chosen == "PETROL") listOf("N95","N98","N100","OTHER")
+                    else listOf("B7","B10","XTL","OTHER")).forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = {
+                        grade = option; expanded = false
+                    })
+                }
+            }
+        }
+        Row {
+            Checkbox(checked = premium, onCheckedChange = { premium = it })
+            Text("Prémiové palivo")
+        }
+        OutlinedTextField(brand, { brand = it }, label = { Text("Obchodní název paliva") },
+            modifier = Modifier.fillMaxWidth())
+    }
     OutlinedTextField(date, { date = it }, label = { Text("Datum (RRRR-MM-DD)") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(liters, { liters = it }, label = { Text("Litry") },
+    OutlinedTextField(liters, { liters = it }, label = { Text("Množství ($unit)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(total, { total = it }, label = { Text("Celkem Kč") },
+    OutlinedTextField(unitPrice, { unitPrice = it },
+        label = { Text("Cena za $unit (Kč)") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth())
+    Row {
+        Checkbox(checked = free, onCheckedChange = {
+            free = it
+            if (it) { total = "0"; unitPrice = "0" }
+        })
+        Text("Tankování / nabíjení zdarma")
+    }
+    val computedTotal = runCatching {
+        BigDecimal(liters.replace(',', '.')).multiply(
+            BigDecimal(unitPrice.replace(',', '.'))).setScale(2, RoundingMode.HALF_UP)
+            .toPlainString()
+    }.getOrNull()
+    if (!free && computedTotal != null) {
+        TextButton(onClick = { total = computedTotal }) {
+            Text("Přepočítat celkem: $computedTotal Kč")
+        }
+    }
+    OutlinedTextField(total, { total = it }, enabled = !free,
+        label = { Text("Celkem Kč") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true, modifier = Modifier.fillMaxWidth())
+    Row {
+        Checkbox(checked = levelsEnabled, onCheckedChange = { levelsEnabled = it })
+        Text("Úroveň nádrže / baterie")
+    }
+    if (levelsEnabled) {
+        Text("Před: ${levels.start.toInt()} % – Po: ${levels.endInclusive.toInt()} %")
+        RangeSlider(value = levels, onValueChange = { levels = it }, valueRange = 0f..100f)
+        if (electric) {
+            val rangeKm = if (chosen == vehicle?.fuelType) vehicle?.primaryRangeKm ?: 0
+                else vehicle?.secondaryRangeKm ?: 0
+            if (rangeKm > 0) Text("Dojezd: ${(rangeKm * levels.start / 100).toInt()} → ${(rangeKm * levels.endInclusive / 100).toInt()} km")
+        }
+    }
+    if (electric) OutlinedTextField(duration, { duration = it },
+        label = { Text("Doba nabíjení (minuty)") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(place, { place = it }, label = { Text("Místo") },
+        modifier = Modifier.fillMaxWidth())
+    var payOpen by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { payOpen = true }) {
+            Text("Způsob platby: " + payment.ifBlank { "Nevybráno" })
+        }
+        DropdownMenu(expanded = payOpen, onDismissRequest = { payOpen = false }) {
+            listOf("", "Hotovost", "Platební karta", "Tankovací / nabíjecí karta",
+                "Bankovní převod", "Firemní platba", "Jiné").forEach { option ->
+                DropdownMenuItem(text = { Text(option.ifBlank { "Nevybráno" }) },
+                    onClick = { payment = option; payOpen = false })
+            }
+        }
+    }
     Row {
         Checkbox(checked = full, onCheckedChange = { full = it })
         Text("Plná nádrž")
@@ -93,10 +201,15 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
         val l = ml ?: return@Button
         val p = cents ?: return@Button
         saving = true
-        vm.addFuel(vehicleId, d, k, l, p, full, note) { ok ->
+        vm.addFuel(vehicleId, d, k, l, if (free) 0L else p, full, note, { ok ->
             saving = false
             error = !ok
             if (ok) onSaved()
-        }
+        }, FuelDetails(energyType = chosen, fuelGrade = grade, premiumFuel = premium,
+            fuelBrand = brand, isFree = free,
+            levelBefore = if (levelsEnabled) levels.start.toInt() else null,
+            levelAfter = if (levelsEnabled) levels.endInclusive.toInt() else null,
+            durationMinutes = if (electric) duration.toIntOrNull() else null,
+            place = place, paymentMethod = payment))
     }) { Text(if (saving) "Ukládám…" else "Uložit tankování") }
 }
