@@ -31,6 +31,7 @@ data class RemoteEnergySource(
 class AuthFailure(message: String): Exception(message)
 
 class AuthClient(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("mvgarage_auth", Context.MODE_PRIVATE)
     private val alias = "mvgarage-auth-aes-v1"
     var user by mutableStateOf<RemoteUser?>(null)
@@ -249,6 +250,57 @@ class AuthClient(context: Context) {
                 place = o.optString("place"), paymentMethod = o.optString("payment_method"),
                 driverId = o.optString("driver_account_id").takeUnless { it == "null" }.orEmpty())
         }
+    }
+    suspend fun syncReceiptUploads(entries: List<cz.mvsoftware.mvgarage.data.FuelEntry>) {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val ids = call("/fuel/receipts", bearer = bearer).getJSONArray("fuel_entry_ids")
+        val already = (0 until ids.length()).map { ids.getString(it) }.toSet()
+        for (entry in entries) {
+            if (entry.id in already || entry.receiptUri.isBlank()) continue
+            val file = java.io.File(entry.receiptUri)
+            if (!file.isFile()) continue
+            if (file.length() <= 0L || file.length() > 5L * 1024 * 1024) {
+                throw AuthFailure("Účtenka je prázdná nebo má více než 5 MB.")
+            }
+            val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+            val mime = when {
+                bytes.size >= 3 && bytes[0] == 0xff.toByte() &&
+                    bytes[1] == 0xd8.toByte() -> "image/jpeg"
+                bytes.size >= 8 && bytes[0] == 0x89.toByte() &&
+                    bytes[1] == 0x50.toByte() -> "image/png"
+                bytes.size >= 4 && bytes[0] == 0x25.toByte() &&
+                    bytes[1] == 0x50.toByte() -> "application/pdf"
+                else -> throw AuthFailure("Nepodporovaný formát účtenky.")
+            }
+            call("/fuel/receipt", JSONObject()
+                .put("fuel_entry_id", entry.id)
+                .put("file_name", file.name)
+                .put("mime_type", mime)
+                .put("data_base64", Base64.encodeToString(bytes, Base64.NO_WRAP)), bearer)
+        }
+    }
+    suspend fun downloadMissingReceipts(
+        entries: List<cz.mvsoftware.mvgarage.data.FuelEntry>
+    ): Map<String, String> {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val ids = call("/fuel/receipts", bearer = bearer).getJSONArray("fuel_entry_ids")
+        val missing = entries.filter { it.receiptUri.isBlank() }.map { it.id }.toSet()
+        val downloaded = mutableMapOf<String,String>()
+        val folder = java.io.File(appContext.filesDir, "fuel_receipts")
+        withContext(Dispatchers.IO) { check(folder.exists() || folder.mkdirs()) }
+        for (i in 0 until ids.length()) {
+            val id = ids.getString(i)
+            if (id !in missing) continue
+            val item = call("/fuel/receipt/$id", bearer = bearer)
+            val bytes = Base64.decode(item.getString("data_base64"), Base64.DEFAULT)
+            if (bytes.size > 5*1024*1024) throw AuthFailure("Účtenka překračuje limit.")
+            val file = java.io.File(folder, "remote-$id." +
+                if (item.optString("mime_type") == "image/png") "png" else
+                if (item.optString("mime_type") == "application/pdf") "pdf" else "jpg")
+            withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+            downloaded[id] = file.absolutePath
+        }
+        return downloaded
     }
     suspend fun logout() = execute {
         token()?.let { call("/auth/logout", bearer = it) }
