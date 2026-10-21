@@ -16,6 +16,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import cz.mvsoftware.mvgarage.data.FuelDetails
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
+import java.util.UUID
 
 private fun czMoney(cents: Long): String =
     String.format(Locale.forLanguageTag("cs-CZ"), "%.2f Kč", cents / 100.0)
@@ -71,6 +80,41 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     var place by remember { mutableStateOf("") }
     var payment by remember { mutableStateOf("") }
     var unitPrice by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    var receiptPath by remember { mutableStateOf("") }
+    var receiptError by remember { mutableStateOf(false) }
+    var receiptMenu by remember { mutableStateOf(false) }
+    fun saveReceipt(write: (File) -> Unit) {
+        try {
+            val folder = File(context.filesDir, "fuel_receipts")
+            check(folder.exists() || folder.mkdirs())
+            val destination = File(folder, UUID.randomUUID().toString() + ".jpg")
+            try {
+                write(destination)
+                receiptPath = destination.absolutePath
+                receiptError = false
+            } catch (e: Exception) {
+                destination.delete()
+                throw e
+            }
+        } catch (_: Exception) {
+            receiptError = true
+        }
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) saveReceipt { file ->
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            } ?: error("Nelze otevřít obrázek")
+        }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) saveReceipt { file ->
+            file.outputStream().use { stream ->
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, stream))
+            }
+        }
+    }
     val electric = chosen == "ELECTRICITY"
     val unit = when(chosen) {
         "ELECTRICITY" -> "kWh"
@@ -91,8 +135,37 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     val valid = dateValue != null && kmValue != null && kmValue >= 0 &&
         ml != null && ml > 0 && cents != null && cents >= 0
 
-    Text(if (electric) "Nové nabíjení" else "Nové tankování",
-        style = MaterialTheme.typography.headlineSmall)
+    Row(modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(if (electric) "Nové nabíjení" else "Nové tankování",
+            style = MaterialTheme.typography.headlineSmall)
+        Box {
+            IconButton(onClick = { receiptMenu = true }) {
+                Icon(Icons.Default.CameraAlt, contentDescription = "Přidat účtenku")
+            }
+            DropdownMenu(expanded = receiptMenu, onDismissRequest = { receiptMenu = false }) {
+                DropdownMenuItem(text = { Text("Vyfotit účtenku") }, onClick = {
+                    receiptMenu = false
+                    camera.launch(null)
+                })
+                DropdownMenuItem(text = { Text("Vybrat fotografii") }, onClick = {
+                    receiptMenu = false
+                    gallery.launch("image/*")
+                })
+            }
+        }
+    }
+    if (receiptPath.isNotBlank()) {
+        Row {
+            Text("Příloha účtenky přidána")
+            TextButton(onClick = {
+                File(receiptPath).delete()
+                receiptPath = ""
+            }) { Text("Odebrat") }
+        }
+    }
+    if (receiptError) Text("Přílohu se nepodařilo uložit.",
+        color = MaterialTheme.colorScheme.error)
     val available = listOfNotNull(vehicle?.fuelType?.takeIf { it.isNotBlank() },
         vehicle?.secondaryFuelType?.takeIf { it.isNotBlank() }).distinct()
     if (available.size > 1) {
@@ -210,6 +283,6 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
             levelBefore = if (levelsEnabled) levels.start.toInt() else null,
             levelAfter = if (levelsEnabled) levels.endInclusive.toInt() else null,
             durationMinutes = if (electric) duration.toIntOrNull() else null,
-            place = place, paymentMethod = payment))
+            place = place, paymentMethod = payment, receiptUri = receiptPath))
     }) { Text(if (saving) "Ukládám…" else "Uložit tankování") }
 }
