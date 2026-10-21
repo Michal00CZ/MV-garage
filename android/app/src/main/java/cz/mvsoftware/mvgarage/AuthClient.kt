@@ -24,6 +24,10 @@ data class RemoteVehicle(
     val kilometers: Long, val engine: String, val fuel: String, val notes: String,
     val isPrimary: Boolean, val canInteract: Boolean
 )
+data class RemoteEnergySource(
+    val vehicleId: String, val slot: Int, val energyType: String,
+    val capacityMilli: Long, val rangeKm: Long
+)
 class AuthFailure(message: String): Exception(message)
 
 class AuthClient(context: Context) {
@@ -148,6 +152,32 @@ class AuthClient(context: Context) {
             )
         }
     }
+    suspend fun listRemoteEnergy(): List<RemoteEnergySource> {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val items = call("/vehicles/energy", bearer = bearer).getJSONArray("sources")
+        return (0 until items.length()).map { i ->
+            val v = items.getJSONObject(i)
+            RemoteEnergySource(v.getString("vehicle_id"), v.getInt("slot"),
+                v.getString("energy_type"), v.getLong("capacity_milli"),
+                v.getLong("range_km"))
+        }
+    }
+    suspend fun updateRemoteEnergy(vehicle: VehicleEntity) {
+        val serverId = vehicle.serverId ?: throw AuthFailure("Vozidlo ještě není na serveru.")
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val sources = JSONArray().put(JSONObject()
+            .put("slot", 1).put("energy_type", vehicle.fuelType)
+            .put("capacity_milli", vehicle.primaryCapacityMilli)
+            .put("range_km", vehicle.primaryRangeKm))
+        if (vehicle.secondaryFuelType.isNotBlank()) {
+            sources.put(JSONObject().put("slot", 2)
+                .put("energy_type", vehicle.secondaryFuelType)
+                .put("capacity_milli", vehicle.secondaryCapacityMilli)
+                .put("range_km", vehicle.secondaryRangeKm))
+        }
+        call("/vehicles/energy", JSONObject().put("vehicle_id", serverId)
+            .put("sources", sources), bearer)
+    }
     suspend fun choosePrimary(serverId: String) {
         val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
         call("/vehicles/primary", JSONObject().put("vehicle_id", serverId), bearer)
@@ -180,7 +210,15 @@ class AuthClient(context: Context) {
                     .put("odometer_km", e.odometerKm)
                     .put("liters_milli", e.litersMilli)
                     .put("total_price_cents", e.totalPriceCents)
-                    .put("full_tank", e.fullTank).put("note", e.note))
+                    .put("full_tank", e.fullTank).put("note", e.note)
+                    .put("energy_type", e.energyType).put("fuel_grade", e.fuelGrade)
+                    .put("premium_fuel", e.premiumFuel).put("fuel_brand", e.fuelBrand)
+                    .put("is_free", e.isFree)
+                    .put("level_before", e.levelBefore ?: JSONObject.NULL)
+                    .put("level_after", e.levelAfter ?: JSONObject.NULL)
+                    .put("duration_minutes", e.durationMinutes ?: JSONObject.NULL)
+                    .put("place", e.place).put("payment_method", e.paymentMethod)
+                    .put("driver_account_id", if (e.driverId.isBlank()) JSONObject.NULL else e.driverId))
             }
             created += call("/fuel/sync", JSONObject().put("entries", array), bearer)
                 .getInt("created")
@@ -199,7 +237,17 @@ class AuthClient(context: Context) {
                 odometerKm = o.getLong("odometer_km"),
                 litersMilli = o.getLong("liters_milli"),
                 totalPriceCents = o.getLong("total_price_cents"),
-                fullTank = o.getBoolean("full_tank"), note = o.optString("note"))
+                fullTank = o.getBoolean("full_tank"), note = o.optString("note"),
+                energyType = o.optString("energy_type", "OTHER"),
+                fuelGrade = o.optString("fuel_grade"),
+                premiumFuel = o.optBoolean("premium_fuel"),
+                fuelBrand = o.optString("fuel_brand"),
+                isFree = o.optBoolean("is_free"),
+                levelBefore = if (o.isNull("level_before")) null else o.optInt("level_before"),
+                levelAfter = if (o.isNull("level_after")) null else o.optInt("level_after"),
+                durationMinutes = if (o.isNull("duration_minutes")) null else o.optInt("duration_minutes"),
+                place = o.optString("place"), paymentMethod = o.optString("payment_method"),
+                driverId = o.optString("driver_account_id").takeUnless { it == "null" }.orEmpty())
         }
     }
     suspend fun logout() = execute {
