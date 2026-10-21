@@ -11,6 +11,12 @@ interface FuelDao {
     @Query("SELECT * FROM fuel_entries WHERE vehicleId = :vehicleId ORDER BY filledAt DESC, odometerKm DESC")
     fun observe(vehicleId: String): Flow<List<FuelEntry>>
 
+    @Query("SELECT MAX(odometerKm) FROM fuel_entries WHERE vehicleId = :vehicleId AND filledAt <= :timestamp")
+    suspend fun previousOdometer(vehicleId: String, timestamp: Long): Long?
+
+    @Query("SELECT MIN(odometerKm) FROM fuel_entries WHERE vehicleId = :vehicleId AND filledAt >= :timestamp")
+    suspend fun nextOdometer(vehicleId: String, timestamp: Long): Long?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entry: FuelEntry)
 
