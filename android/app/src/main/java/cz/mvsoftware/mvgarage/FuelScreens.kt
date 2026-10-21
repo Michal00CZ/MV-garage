@@ -13,6 +13,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import cz.mvsoftware.mvgarage.data.FuelDetails
@@ -56,6 +57,7 @@ fun FuelHistory(vehicleId: String, vm: GarageViewModel) {
 @Composable
 fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var clock by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0).toString()) }
     var km by remember { mutableStateOf("") }
     var liters by remember { mutableStateOf("") }
     var total by remember { mutableStateOf("") }
@@ -126,6 +128,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     }
 
     val dateValue = runCatching { LocalDate.parse(date) }.getOrNull()
+    val timeValue = runCatching { LocalTime.parse(clock) }.getOrNull()
     val kmValue = km.toLongOrNull()
     val ml = runCatching {
         BigDecimal(liters.trim().replace(',', '.')).multiply(BigDecimal(1000))
@@ -135,7 +138,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
         BigDecimal(total.trim().replace(',', '.')).multiply(BigDecimal(100))
             .setScale(0, RoundingMode.HALF_UP).longValueExact()
     }.getOrNull()
-    val valid = dateValue != null && kmValue != null && kmValue >= 0 &&
+    val valid = dateValue != null && timeValue != null && kmValue != null && kmValue >= 0 &&
         ml != null && ml > 0 && cents != null && cents >= 0
 
     Row(modifier = Modifier.fillMaxWidth(),
@@ -211,6 +214,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     }
     OutlinedTextField(date, { date = it }, label = { Text("Datum (RRRR-MM-DD)") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(clock, { clock = it }, label = { Text("Čas (HH:mm)") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -283,11 +288,12 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     if (error) Text("Uložení se nezdařilo.", color = MaterialTheme.colorScheme.error)
     Button(enabled = valid && !saving, modifier = Modifier.fillMaxWidth(), onClick = {
         val d = dateValue ?: return@Button
+        val t = timeValue ?: return@Button
         val k = kmValue ?: return@Button
         val l = ml ?: return@Button
         val p = cents ?: return@Button
         saving = true
-        vm.addFuel(vehicleId, d, k, l, if (free) 0L else p, full, note, { ok ->
+        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full, note, { ok ->
             saving = false
             error = !ok
             if (ok) onSaved()

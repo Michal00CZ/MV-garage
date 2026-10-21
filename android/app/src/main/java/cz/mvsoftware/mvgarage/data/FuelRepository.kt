@@ -1,6 +1,7 @@
 package cz.mvsoftware.mvgarage.data
 
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 class FuelRepository(private val dao: FuelDao, private val vehicles: VehicleDao) {
@@ -14,12 +15,12 @@ class FuelRepository(private val dao: FuelDao, private val vehicles: VehicleDao)
         }
     }
 
-    suspend fun add(vehicleId: String, date: LocalDate, km: Long, milliLiters: Long,
+    suspend fun add(vehicleId: String, date: LocalDate, time: LocalTime, km: Long, milliLiters: Long,
                     priceCents: Long, fullTank: Boolean, note: String, details: FuelDetails = FuelDetails()): Boolean {
         if (km < 0 || milliLiters <= 0 || priceCents < 0) return false
         val vehicle = vehicles.getById(vehicleId) ?: return false
         if (!vehicle.canInteract) return false
-        val at = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val at = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         dao.insert(FuelEntry(vehicleId = vehicleId, filledAt = at, odometerKm = km,
             litersMilli = milliLiters, totalPriceCents = priceCents, fullTank = fullTank,
             note = note.trim(), energyType = details.energyType, fuelGrade = details.fuelGrade, premiumFuel = details.premiumFuel, fuelBrand = details.fuelBrand, isFree = details.isFree, levelBefore = details.levelBefore, levelAfter = details.levelAfter, durationMinutes = details.durationMinutes, place = details.place, paymentMethod = details.paymentMethod, receiptUri = details.receiptUri))
