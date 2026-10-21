@@ -111,7 +111,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     var premium by remember { mutableStateOf(false) }
     var brand by remember { mutableStateOf("") }
     var free by remember { mutableStateOf(false) }
-    var levelsEnabled by remember { mutableStateOf(false) }
+    var skipLevels by remember { mutableStateOf(false) }
     var levels by remember { mutableStateOf(20f..80f) }
     var duration by remember { mutableStateOf("") }
     var place by remember { mutableStateOf("") }
@@ -181,7 +181,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     Row(modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween) {
         Text(if (electric) "Nové nabíjení" else "Nové tankování",
-            style = MaterialTheme.typography.headlineSmall)
+            style = MaterialTheme.typography.titleLarge)
         Box {
             IconButton(onClick = { receiptMenu = true }) {
                 Text("📷")
@@ -249,20 +249,24 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         OutlinedTextField(brand, { brand = it }, label = { Text("Obchodní název paliva") },
             modifier = Modifier.fillMaxWidth())
     }
-    OutlinedTextField(date, { date = it }, label = { Text("Datum (RRRR-MM-DD)") },
-        singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(clock, { clock = it }, label = { Text("Čas (HH:mm)") },
-        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(date, { date = it }, label = { Text("Datum") },
+            singleLine = true, modifier = Modifier.weight(1.45f))
+        OutlinedTextField(clock, { clock = it }, label = { Text("Čas") },
+            singleLine = true, modifier = Modifier.weight(1f))
+    }
     OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(liters, { liters = it }, label = { Text("Množství ($unit)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(unitPrice, { unitPrice = it },
-        label = { Text("Cena za $unit (Kč)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(liters, { liters = it }, label = { Text("Množství ($unit)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(unitPrice, { unitPrice = it },
+            label = { Text("Kč/$unit") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true, modifier = Modifier.weight(1f))
+    }
     Row {
         Checkbox(checked = free, onCheckedChange = {
             free = it
@@ -284,11 +288,20 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         label = { Text("Celkem Kč") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    Row {
-        Checkbox(checked = levelsEnabled, onCheckedChange = { levelsEnabled = it })
-        Text("Úroveň nádrže / baterie")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(checked = skipLevels, onCheckedChange = { skipLevels = it })
+            Text("Nezadávat úroveň", style = MaterialTheme.typography.bodySmall)
+        }
+        if (!electric) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = full, onCheckedChange = { full = it })
+                Text("Plná nádrž", style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
-    if (levelsEnabled) {
+    if (!skipLevels) {
         Text("Před: ${levels.start.toInt()} % – Po: ${levels.endInclusive.toInt()} %")
         RangeSlider(value = levels, onValueChange = { levels = it }, valueRange = 0f..100f)
         if (electric) {
@@ -316,10 +329,6 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             }
         }
     }
-    Row {
-        Checkbox(checked = full, onCheckedChange = { full = it })
-        Text("Plná nádrž")
-    }
     OutlinedTextField(note, { note = it }, label = { Text("Poznámka") },
         modifier = Modifier.fillMaxWidth())
     if (error) Text("Uložení se nezdařilo.", color = MaterialTheme.colorScheme.error)
@@ -336,8 +345,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             if (ok) onSaved()
         }, FuelDetails(energyType = chosen, fuelGrade = grade, premiumFuel = premium,
             fuelBrand = brand, isFree = free,
-            levelBefore = if (levelsEnabled) levels.start.toInt() else null,
-            levelAfter = if (levelsEnabled) levels.endInclusive.toInt() else null,
+            levelBefore = if (!skipLevels) levels.start.toInt() else null,
+            levelAfter = if (!skipLevels) levels.endInclusive.toInt() else null,
             durationMinutes = if (electric) duration.toIntOrNull() else null,
             place = place, paymentMethod = payment, receiptUri = receiptPath))
     }) { Text(if (saving) "Ukládám…" else "Uložit tankování") }
