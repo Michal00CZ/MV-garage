@@ -562,6 +562,7 @@ private fun RecordsPage(vm: GarageViewModel, vehicleId: String?, name: String?) 
         } else {
             Text(name.orEmpty(), color = Color(0xFFA4A4A4))
             FuelHistory(vehicleId, vm)
+            ServiceHistory(vm, vehicleId)
         }
     }
 }
