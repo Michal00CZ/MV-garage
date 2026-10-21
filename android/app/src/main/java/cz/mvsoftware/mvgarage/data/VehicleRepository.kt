@@ -39,6 +39,15 @@ class VehicleRepository(private val dao: VehicleDao) {
         return true
     }
 
+    suspend fun updateEnergy(id: String, primary: String, secondary: String, capacity: Long, secondaryCapacity: Long, range: Long, secondaryRange: Long): Boolean {
+        if (primary.isBlank() || primary == secondary || capacity <= 0 || secondary.isNotBlank() && secondaryCapacity <= 0 || range < 0 || secondaryRange < 0 || primary == "ELECTRICITY" && range <= 0 || secondary == "ELECTRICITY" && secondaryRange <= 0) return false
+        val current = dao.getById(id) ?: return false
+        dao.update(current.copy(fuelType = primary, secondaryFuelType = secondary,
+            primaryCapacityMilli = capacity, secondaryCapacityMilli = if (secondary.isBlank()) 0 else secondaryCapacity,
+            primaryRangeKm = range, secondaryRangeKm = if (secondary.isBlank()) 0 else secondaryRange))
+        return true
+    }
+
     suspend fun updateDetails(
         id: String, name: String, make: String, model: String,
         plate: String, vin: String, year: Int?, engine: String, fuel: String,
