@@ -924,3 +924,195 @@ def download_receipt(fuel_entry_id: UUID, user: dict = Depends(require_user)):
         raise HTTPException(404,"Příloha nebyla nalezena")
     return {"file_name":row["file_name"],"mime_type":row["mime_type"],
             "data_base64":base64.b64encode(bytes(row["content"])).decode("ascii")}
+
+
+# Service notebook v2. Immutable, owner-scoped, idempotent sync.
+class ServicePartInput(BaseModel):
+    id: UUID
+    label: str = Field(min_length=1, max_length=200)
+    amount: str = Field(default="", max_length=100)
+    price_cents: int | None = Field(default=None, ge=0)
+    position: int = Field(ge=0, le=999)
+
+
+class ServiceActionInput(BaseModel):
+    id: UUID
+    name: str = Field(min_length=1, max_length=120)
+    final_price_cents: int | None = Field(default=None, ge=0)
+    manual_price: bool = False
+    position: int = Field(ge=0, le=999)
+    parts: list[ServicePartInput] = Field(default_factory=list, max_length=100)
+
+
+class ServiceEventInput(BaseModel):
+    id: UUID
+    vehicle_id: UUID
+    performed_at: datetime
+    odometer_km: int = Field(ge=0)
+    place: str = Field(default="", max_length=300)
+    note: str = Field(default="", max_length=4000)
+    actions: list[ServiceActionInput] = Field(min_length=1, max_length=100)
+
+
+class ServiceSyncInput(BaseModel):
+    events: list[ServiceEventInput] = Field(default_factory=list, max_length=50)
+
+
+class ServiceCustomInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+@app.get("/service/catalog")
+def get_custom_services(user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        rows = conn.execute(
+            "SELECT id, name FROM service_custom_actions "
+            "WHERE owner_account_id=%s ORDER BY lower(name)", (user["id"],)
+        ).fetchall()
+    return {"actions":[{"id":str(r["id"]),"name":r["name"]} for r in rows]}
+
+
+@app.post("/service/catalog")
+def add_custom_service(data: ServiceCustomInput, user: dict = Depends(require_user)):
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(422, "Prázdný servisní úkon")
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            row = conn.execute(
+                """INSERT INTO service_custom_actions(owner_account_id,name)
+                   VALUES (%s,%s) ON CONFLICT(owner_account_id,name)
+                   DO UPDATE SET name=EXCLUDED.name RETURNING id""",
+                (user["id"],name)
+            ).fetchone()
+    return {"id":str(row["id"]),"name":name}
+
+
+@app.get("/service/sync")
+def download_service(user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        records = conn.execute(
+            """SELECT sr.id,sr.vehicle_id,sr.performed_at,sr.odometer_km,
+                      sr.place,sr.description
+                 FROM service_records sr
+                 JOIN vehicles v ON v.id=sr.vehicle_id
+                 JOIN vehicle_effective_state st ON st.vehicle_id=v.id
+                WHERE v.owner_account_id=%s AND st.owner_can_interact
+                  AND sr.deleted_at IS NULL AND sr.source_type IN ('OWNER','DRIVER')
+                ORDER BY sr.performed_at,sr.id""",
+            (user["id"],)
+        ).fetchall()
+        record_ids = [r["id"] for r in records]
+        actions = conn.execute(
+            """SELECT id,service_record_id,catalog_name,final_price,manual_price,position
+                 FROM service_record_actions WHERE service_record_id=ANY(%s)
+                ORDER BY position""", (record_ids,)
+        ).fetchall() if record_ids else []
+        action_ids = [a["id"] for a in actions]
+        parts = conn.execute(
+            """SELECT id,action_id,label,quantity_label,price,position
+                 FROM service_record_action_parts WHERE action_id=ANY(%s)
+                ORDER BY position""", (action_ids,)
+        ).fetchall() if action_ids else []
+    def to_cents(value):
+        return int((value * 100).to_integral_value(rounding=ROUND_HALF_UP)) if value is not None else None
+    actions_by_record = {}
+    for a in actions:
+        actions_by_record.setdefault(a["service_record_id"],[]).append({
+            "id":str(a["id"]),"name":a["catalog_name"],
+            "final_price_cents":to_cents(a["final_price"]),
+            "manual_price":a["manual_price"],"position":a["position"],
+            "parts":[{
+                "id":str(p["id"]),"label":p["label"],"amount":p["quantity_label"],
+                "price_cents":to_cents(p["price"]),"position":p["position"]
+            } for p in parts if p["action_id"]==a["id"]]
+        })
+    return {"events":[{
+        "id":str(r["id"]),"vehicle_id":str(r["vehicle_id"]),
+        "performed_at":r["performed_at"].isoformat(),
+        "odometer_km":int(r["odometer_km"] or 0),
+        "place":r["place"],"note":r["description"] or "",
+        "actions":actions_by_record.get(r["id"],[])
+    } for r in records]}
+
+
+@app.post("/service/sync")
+def upload_service(data: ServiceSyncInput, user: dict = Depends(require_user)):
+    events = data.events
+    if len({e.id for e in events}) != len(events):
+        raise HTTPException(422, "Duplicitní servisní událost")
+    for event in events:
+        if len({a.id for a in event.actions}) != len(event.actions) or (
+            len({a.position for a in event.actions}) != len(event.actions)):
+            raise HTTPException(422, "Duplicitní servisní úkon")
+        for action in event.actions:
+            if len({p.id for p in action.parts}) != len(action.parts) or (
+                len({p.position for p in action.parts}) != len(action.parts)):
+                raise HTTPException(422, "Duplicitní servisní položka")
+            if not action.manual_price and action.parts:
+                defined = [p.price_cents for p in action.parts if p.price_cents is not None]
+                expected = sum(defined) if defined else None
+                if action.final_price_cents != expected:
+                    raise HTTPException(422, "Cena úkonu neodpovídá součtu položek")
+    if not events:
+        return {"created":0}
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            vehicle_ids = list({e.vehicle_id for e in events})
+            allowed = conn.execute(
+                """SELECT v.id FROM vehicles v
+                   JOIN vehicle_effective_state st ON st.vehicle_id=v.id
+                  WHERE v.id=ANY(%s) AND v.owner_account_id=%s
+                    AND v.deleted_at IS NULL AND st.owner_can_interact""",
+                (vehicle_ids,user["id"])
+            ).fetchall()
+            if {r["id"] for r in allowed} != set(vehicle_ids):
+                raise HTTPException(403, "Nemáte oprávnění pro servis vozidla")
+            existing_ids = [e.id for e in events]
+            prior = conn.execute(
+                """SELECT sr.id,sr.vehicle_id,v.owner_account_id,sr.source_type
+                     FROM service_records sr JOIN vehicles v ON v.id=sr.vehicle_id
+                    WHERE sr.id=ANY(%s)""", (existing_ids,)
+            ).fetchall()
+            prior_map = {r["id"]:r for r in prior}
+            for e in events:
+                p = prior_map.get(e.id)
+                if p and (p["vehicle_id"] != e.vehicle_id or
+                          p["owner_account_id"] != user["id"] or
+                          p["source_type"] != "OWNER"):
+                    raise HTTPException(409, "Kolize ID servisní události")
+            created = 0
+            for e in events:
+                if e.id in prior_map:
+                    continue  # immutable replay, no duplicates
+                amount = sum((a.final_price_cents or 0) for a in e.actions)
+                conn.execute(
+                    """INSERT INTO service_records
+                       (id,vehicle_id,created_by_account_id,source_type,
+                        performed_at,odometer_km,workshop_name,title,description,
+                        total_cost,currency_code,place)
+                       VALUES (%s,%s,%s,'OWNER',%s,%s,%s,%s,%s,%s,'CZK',%s)""",
+                    (e.id,e.vehicle_id,user["id"],e.performed_at,e.odometer_km,
+                     e.place or None,e.actions[0].name,e.note,Decimal(amount)/100,e.place)
+                )
+                for a in e.actions:
+                    conn.execute(
+                        """INSERT INTO service_record_actions
+                           (id,service_record_id,catalog_name,final_price,
+                            manual_price,position)
+                           VALUES (%s,%s,%s,%s,%s,%s)""",
+                        (a.id,e.id,a.name,
+                         Decimal(a.final_price_cents)/100 if a.final_price_cents is not None else None,
+                         a.manual_price,a.position)
+                    )
+                    for p in a.parts:
+                        conn.execute(
+                            """INSERT INTO service_record_action_parts
+                               (id,action_id,label,quantity_label,price,position)
+                               VALUES (%s,%s,%s,%s,%s,%s)""",
+                            (p.id,a.id,p.label,p.amount,
+                             Decimal(p.price_cents)/100 if p.price_cents is not None else None,
+                             p.position)
+                        )
+                created += 1
+    return {"created":created}
