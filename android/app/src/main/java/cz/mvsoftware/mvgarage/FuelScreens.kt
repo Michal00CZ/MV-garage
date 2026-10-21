@@ -25,6 +25,14 @@ import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
 import java.util.UUID
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 private fun czMoney(cents: Long): String =
     String.format(Locale.forLanguageTag("cs-CZ"), "%.2f Kč", cents / 100.0)
@@ -121,6 +129,10 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     var receiptPath by remember { mutableStateOf("") }
     var receiptError by remember { mutableStateOf(false) }
     var receiptMenu by remember { mutableStateOf(false) }
+    var previewPath by remember { mutableStateOf("") }
+    var processingReceipt by remember { mutableStateOf(false) }
+    var ocrFeedback by remember { mutableStateOf("") }
+
     fun saveReceipt(write: (File) -> Unit) {
         try {
             val folder = File(context.filesDir, "fuel_receipts")
@@ -128,7 +140,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             val destination = File(folder, UUID.randomUUID().toString() + ".jpg")
             try {
                 write(destination)
-                receiptPath = destination.absolutePath
+                previewPath = destination.absolutePath
                 receiptError = false
             } catch (e: Exception) {
                 destination.delete()
@@ -149,7 +161,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val file = File(pendingPhoto)
         if (saved && file.exists() && file.length() > 0L) {
-            receiptPath = file.absolutePath
+            previewPath = file.absolutePath
             receiptError = false
         } else {
             file.delete()
@@ -157,6 +169,80 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         }
         pendingPhoto = ""
     }
+    fun confirmReceipt(scan: Boolean) {
+        receiptPath = previewPath
+        previewPath = ""
+        if (!scan) return
+        processingReceipt = true
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            recognizer.process(InputImage.fromFilePath(context, android.net.Uri.fromFile(File(receiptPath))))
+                .addOnSuccessListener { result ->
+                    val v = ReceiptParser.parse(result.text)
+                    if (v.date != null && date == LocalDate.now().toString()) date = v.date
+                    if (v.time != null && clock == LocalTime.now().withSecond(0).withNano(0).toString()) clock = v.time
+                    if (liters.isBlank()) v.quantity?.let { liters = it }
+                    if (unitPrice.isBlank()) v.unitPrice?.let { unitPrice = it }
+                    if (total.isBlank()) v.total?.let { total = it }
+                    if (place.isBlank()) v.station?.let { place = it }
+                    if (payment.isBlank()) v.payment?.let { payment = it }
+                    if (duration.isBlank()) v.durationMinutes?.let { duration = it }
+                    if (v.energyType != null && v.energyType in listOf(vehicle?.fuelType, vehicle?.secondaryFuelType)) chosen = v.energyType
+                    if (v.grade != null && chosen == v.energyType) grade = v.grade
+                    ocrFeedback = "Účtenka načtena. Zkontroluj všechna předvyplněná pole."
+                    processingReceipt = false
+                }
+                .addOnFailureListener {
+                    ocrFeedback = "Účtenku nelze rozpoznat. Příloha zůstala připojena."
+                    processingReceipt = false
+                }.addOnCompleteListener { recognizer.close() }
+        } catch (_: Exception) {
+            recognizer.close()
+            processingReceipt = false
+            ocrFeedback = "Rozpoznávání selhalo, příloha zůstala zachována."
+        }
+    }
+    if (previewPath.isNotBlank()) {
+        Dialog(onDismissRequest = { previewPath = "" }) {
+            Surface(shape = MaterialTheme.shapes.large) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Náhled účtenky", style = MaterialTheme.typography.titleMedium)
+                    val bitmap = remember(previewPath) {
+                        runCatching { BitmapFactory.decodeFile(previewPath) }.getOrNull()
+                    }
+                    if (bitmap != null) Image(bitmap.asImageBitmap(), "Fotografie účtenky",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp))
+                    else Text("Náhled není dostupný")
+                    Row {
+                        TextButton(onClick = { File(previewPath).delete(); previewPath = "" }) {
+                            Text("Zrušit")
+                        }
+                        TextButton(onClick = {
+                            File(previewPath).delete()
+                            previewPath = ""
+                            try {
+                                val folder = File(context.filesDir, "fuel_receipts")
+                                check(folder.exists() || folder.mkdirs())
+                                val file = File(folder, UUID.randomUUID().toString() + ".jpg")
+                                pendingPhoto = file.absolutePath
+                                camera.launch(FileProvider.getUriForFile(context,
+                                    context.packageName + ".fileprovider", file))
+                            } catch (_: Exception) { receiptError = true }
+                        }) { Text("Vyfotit znovu") }
+                    }
+                    OutlinedButton(onClick = { confirmReceipt(false) },
+                        modifier = Modifier.fillMaxWidth()) { Text("Uložit přílohu") }
+                    Button(onClick = { confirmReceipt(true) },
+                        enabled = !processingReceipt, modifier = Modifier.fillMaxWidth()) {
+                        Text("Uložit přílohu a načíst údaje")
+                    }
+                }
+            }
+        }
+    }
+    if (processingReceipt) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (ocrFeedback.isNotBlank()) Text(ocrFeedback, style = MaterialTheme.typography.bodySmall)
     val electric = chosen == "ELECTRICITY"
     val unit = when(chosen) {
         "ELECTRICITY" -> "kWh"
