@@ -139,6 +139,9 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     var previewPath by remember { mutableStateOf("") }
     var processingReceipt by remember { mutableStateOf(false) }
     var ocrFeedback by remember { mutableStateOf("") }
+    var rawReceiptText by remember { mutableStateOf("") }
+    var showReceiptText by remember { mutableStateOf(false) }
+
 
     fun saveReceipt(write: (File) -> Unit) {
         try {
@@ -181,10 +184,12 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         previewPath = ""
         if (!scan) return
         processingReceipt = true
+        rawReceiptText = ""
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
             recognizer.process(InputImage.fromFilePath(context, android.net.Uri.fromFile(File(receiptPath))))
                 .addOnSuccessListener { result ->
+                    rawReceiptText = result.text
                     val v = ReceiptParser.parse(result.text)
                     if (v.date != null && !dateEdited) date = v.date
                     if (v.time != null && !timeEdited) clock = v.time
@@ -250,6 +255,36 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     }
     if (processingReceipt) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (ocrFeedback.isNotBlank()) Text(ocrFeedback, style = MaterialTheme.typography.bodySmall)
+    if (rawReceiptText.isNotBlank()) {
+        TextButton(onClick = { showReceiptText = true }) {
+            Text("Zobrazit rozpoznaný text účtenky")
+        }
+    }
+    if (showReceiptText) {
+        AlertDialog(
+            onDismissRequest = { showReceiptText = false },
+            title = { Text("Text rozpoznaný z účtenky") },
+            text = {
+                Column(Modifier.heightIn(max = 450.dp).verticalScroll(
+                    androidx.compose.foundation.rememberScrollState())) {
+                    Text(rawReceiptText, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "OCR účtenky", rawReceiptText))
+                    showReceiptText = false
+                }) { Text("Kopírovat text") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReceiptText = false }) { Text("Zavřít") }
+            }
+        )
+    }
+
     val electric = chosen == "ELECTRICITY"
     val unit = when(chosen) {
         "ELECTRICITY" -> "kWh"
