@@ -1,0 +1,206 @@
+package cz.mvsoftware.mvgarage
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.mvsoftware.mvgarage.data.*
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+private fun cents(raw: String): Long? {
+    if (raw.isBlank()) return null
+    val value = raw.replace(" ", "").replace(',', '.').toBigDecimalOrNull() ?: return null
+    if (value < BigDecimal.ZERO || value > BigDecimal("1000000000")) return null
+    return value.multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).longValueExact()
+}
+private fun money(value: Long?): String = value?.let {
+    BigDecimal(it).divide(BigDecimal(100)).stripTrailingZeros().toPlainString()
+} ?: ""
+
+private class DraftPart {
+    var name by mutableStateOf("")
+    var quantity by mutableStateOf("")
+    var price by mutableStateOf("")
+}
+private class DraftAction(name: String) {
+    var name by mutableStateOf(name)
+    var price by mutableStateOf("")
+    var manual by mutableStateOf(false)
+    val parts = mutableStateListOf<DraftPart>()
+    fun calculated(): Long? {
+        val values = parts.map { cents(it.price) }
+        return values.filterNotNull().takeIf { it.isNotEmpty() }?.sum()
+    }
+    fun finalPrice(): Long? = if (manual || parts.isEmpty()) cents(price) else calculated()
+    fun refresh() { if (!manual) price = money(calculated()) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) {
+    val vehicle by vm.observeVehicle(vehicleId).collectAsStateWithLifecycle(initialValue = null)
+    val custom by vm.customServiceActions().collectAsStateWithLifecycle(initialValue = emptyList())
+    var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var time by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
+    var km by remember { mutableStateOf("") }
+    var place by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var newName by remember { mutableStateOf("") }
+    var addingCustom by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    val actions = remember { mutableStateListOf<DraftAction>() }
+    val catalog = (STANDARD_SERVICE_ACTIONS + custom.map { it.name }).distinct().sorted()
+    val grandTotal = actions.mapNotNull { it.finalPrice() }.sum()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Nový servis", style = MaterialTheme.typography.headlineSmall)
+        Text(vehicle?.name.orEmpty(), color = MaterialTheme.colorScheme.secondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(date, { date = it }, label = { Text("Datum (RRRR-MM-DD)") },
+                singleLine = true, modifier = Modifier.weight(1.3f))
+            OutlinedTextField(time, { time = it }, label = { Text("Čas (HH:mm)") },
+                singleLine = true, modifier = Modifier.weight(1f))
+        }
+        OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km)") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(place, { place = it }, label = { Text("Místo / servis") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(note, { note = it }, label = { Text("Poznámka") }, modifier = Modifier.fillMaxWidth())
+        Text("Servisní úkony", style = MaterialTheme.typography.titleLarge)
+        actions.forEachIndexed { index, action ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("${index + 1}. ${action.name}", style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = { actions.remove(action) }) { Text("Odebrat") }
+                    }
+                    Text("Položky jsou volitelné. Cenu úkonu lze přepsat.", style = MaterialTheme.typography.bodySmall)
+                    action.parts.forEachIndexed { pos, part ->
+                        HorizontalDivider()
+                        OutlinedTextField(part.name, { part.name = it }, label = { Text("Položka ${pos + 1} – název") },
+                            modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(part.quantity, { part.quantity = it },
+                                label = { Text("Množství / jednotka") }, modifier = Modifier.weight(1f))
+                            OutlinedTextField(part.price, { part.price = it; action.refresh() },
+                                label = { Text("Cena Kč") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f))
+                        }
+                        TextButton(onClick = { action.parts.remove(part); action.refresh() }) { Text("Odebrat položku") }
+                    }
+                    TextButton(onClick = { action.parts.add(DraftPart()); action.refresh() }) { Text("+ Přidat položku") }
+                    OutlinedTextField(action.price, {
+                        action.price = it
+                        action.manual = true
+                    }, label = { Text("Výsledná cena úkonu (Kč)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth())
+                    if (action.manual && action.parts.isNotEmpty()) {
+                        TextButton(onClick = { action.manual = false; action.refresh() }) {
+                            Text("Obnovit součet položek")
+                        }
+                    }
+                    Text("Do celkové ceny: ${money(action.finalPrice()).ifBlank { "Nezadáno" }} Kč")
+                }
+            }
+        }
+        Box {
+            Button(onClick = { picker = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Přidat servisní úkon") }
+            DropdownMenu(expanded = picker, onDismissRequest = { picker = false }) {
+                catalog.forEach { name ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                        actions.add(DraftAction(name))
+                        picker = false
+                    })
+                }
+                DropdownMenuItem(text = { Text("+ Vlastní úkon") }, onClick = {
+                    picker = false; addingCustom = true
+                })
+            }
+        }
+        if (addingCustom) {
+            OutlinedTextField(newName, { newName = it }, label = { Text("Název vlastního úkonu") },
+                modifier = Modifier.fillMaxWidth())
+            Button(onClick = {
+                val name = newName.trim()
+                if (name.isNotEmpty()) {
+                    vm.addCustomServiceAction(name) { ok ->
+                        if (ok) { actions.add(DraftAction(name)); addingCustom = false; newName = "" }
+                        else error = "Vlastní úkon se nepodařilo uložit (vyžaduje přihlášení)."
+                    }
+                }
+            }) { Text("Uložit vlastní úkon") }
+        }
+        HorizontalDivider()
+        Text("Cena servisu celkem: ${money(grandTotal)} Kč",
+            style = MaterialTheme.typography.titleLarge)
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        Button(enabled = !saving && vehicle?.canInteract == true, onClick = {
+            val d = runCatching { LocalDate.parse(date) }.getOrNull()
+            val t = runCatching { LocalTime.parse(time) }.getOrNull()
+            val odometer = km.toLongOrNull()
+            val invalidPrice = actions.any { action ->
+                action.price.isNotBlank() && cents(action.price) == null ||
+                    action.parts.any { it.price.isNotBlank() && cents(it.price) == null }
+            }
+            when {
+                d == null || t == null -> error = "Vyplň platné datum a čas."
+                odometer == null || odometer < 0 -> error = "Vyplň platný tachometr."
+                actions.isEmpty() -> error = "Přidej alespoň jeden servisní úkon."
+                actions.any { a -> a.parts.any { it.name.isBlank() } } -> error = "Vyplň názvy všech položek."
+                invalidPrice -> error = "Některá cena není platná."
+                else -> {
+                    saving = true; error = ""
+                    vm.addService(vehicleId, d, t, odometer, place, note,
+                        actions.map { a -> ServiceDraftAction(a.name, a.finalPrice(), a.manual,
+                            a.parts.map { p -> ServiceDraftPart(p.name, p.quantity, cents(p.price)) }) }) { ok ->
+                        saving = false
+                        if (ok) onBack() else error = "Servis se nepodařilo uložit."
+                    }
+                }
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Ukládám…" else "Uložit servis") }
+        TextButton(onClick = onBack) { Text("Zpět") }
+    }
+}
+
+@Composable
+fun ServiceHistory(vm: GarageViewModel, vehicleId: String) {
+    val events by vm.observeServices(vehicleId).collectAsStateWithLifecycle(initialValue = emptyList())
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Servisní historie", style = MaterialTheme.typography.titleMedium)
+        if (events.isEmpty()) Text("Zatím žádný servisní záznam.")
+        events.forEach { record ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(java.time.Instant.ofEpochMilli(record.event.performedAt)
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() +
+                        " · ${record.event.odometerKm} km", style = MaterialTheme.typography.titleMedium)
+                    Text(record.event.place)
+                    record.actions.sortedBy { it.action.position }.forEach { action ->
+                        Text("• ${action.action.catalogName}: ${money(action.action.finalPriceCents)} Kč")
+                        action.parts.sortedBy { it.position }.forEach { p ->
+                            Text("   ${p.label} ${p.amount}: ${money(p.priceCents)} Kč",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text("Celkem: ${money(record.actions.mapNotNull { it.action.finalPriceCents }.sum())} Kč")
+                    if (record.event.note.isNotBlank()) Text(record.event.note)
+                }
+            }
+        }
+    }
+}
