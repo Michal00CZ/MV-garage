@@ -7,6 +7,7 @@ import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
 import cz.mvsoftware.mvgarage.data.FuelEntry
 import cz.mvsoftware.mvgarage.data.FuelDetails
+import cz.mvsoftware.mvgarage.data.EnergySetup
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
@@ -41,9 +42,10 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
         }
     }
-    fun addVehicle(name: String, make: String, model: String, onResult: (Boolean) -> Unit) {
+    fun addVehicle(name: String, make: String, model: String, energy: EnergySetup,
+        onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
-            onResult(repository.addVehicle(name, make, model, activeAccount.value))
+            onResult(repository.addVehicle(name, make, model, activeAccount.value, energy))
         }
     }
 
