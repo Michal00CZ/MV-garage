@@ -45,6 +45,15 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         }
     }
     fun observeServices(vehicleId: String) = service.observe(vehicleId)
+    suspend fun serviceSnapshot() = service.snapshot()
+    suspend fun serviceCustomSnapshot(account: String) = service.customSnapshot(account)
+    suspend fun acceptServiceRemote(
+        events: List<cz.mvsoftware.mvgarage.data.ServiceWithActions>,
+        allowedVehicles: Set<String>
+    ) = service.acceptRemote(events, allowedVehicles)
+    suspend fun acceptServiceCustom(account: String,
+        custom: List<cz.mvsoftware.mvgarage.data.ServiceCustomAction>
+    ) = service.acceptCustom(account, custom)
     fun customServiceActions() = service.custom(activeAccount.value.orEmpty())
     fun addCustomServiceAction(name: String, onResult: (Boolean) -> Unit) {
         viewModelScope.launch { onResult(service.saveCustom(activeAccount.value.orEmpty(), name)) }
