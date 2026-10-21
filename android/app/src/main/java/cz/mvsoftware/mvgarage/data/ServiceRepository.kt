@@ -11,6 +11,31 @@ class ServiceRepository(
     private val vehicles: VehicleDao
 ) {
     fun observe(id: String) = dao.observe(id)
+    suspend fun snapshot(): List<ServiceWithActions> {
+        val actions = dao.allActions()
+        val partsByAction = dao.allParts().groupBy { it.actionId }
+        val byEvent = actions.groupBy { it.eventId }
+        return dao.allEvents().map { event ->
+            ServiceWithActions(event, byEvent[event.id].orEmpty().map { action ->
+                ActionWithParts(action, partsByAction[action.id].orEmpty())
+            })
+        }
+    }
+    suspend fun customSnapshot(owner: String) = dao.allCustom(owner)
+    suspend fun acceptRemote(items: List<ServiceWithActions>, allowedVehicles: Set<String>) {
+        db.withTransaction {
+            items.filter { it.event.vehicleId in allowedVehicles }.forEach { record ->
+                dao.insertEvent(record.event)
+                dao.insertActions(record.actions.map { it.action })
+                dao.insertParts(record.actions.flatMap { it.parts })
+            }
+        }
+    }
+    suspend fun acceptCustom(owner: String, items: List<ServiceCustomAction>) {
+        db.withTransaction {
+            items.filter { it.ownerAccount == owner }.forEach { dao.insertCustom(it) }
+        }
+    }
     fun custom(owner: String) = dao.custom(owner)
     suspend fun saveCustom(owner: String, name: String): Boolean {
         if (owner.isBlank() || name.isBlank() || name.length > 120) return false
