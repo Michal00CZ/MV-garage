@@ -57,13 +57,10 @@ fi
 # Grant only its required owner-ledger read/append permissions (no UPDATE/DELETE).
 docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d mv_garage_dev <<'SQL'
 GRANT SELECT, INSERT ON TABLE public.fuel_entries TO mv_garage_api;
-DO $
-BEGIN
- IF NOT has_table_privilege('mv_garage_api', 'public.fuel_entries', 'SELECT')
- OR NOT has_table_privilege('mv_garage_api', 'public.fuel_entries', 'INSERT')
- THEN RAISE EXCEPTION 'API fuel permissions unavailable'; END IF;
-END $;
 SQL
+fuel_permissions=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d mv_garage_dev -c "SELECT has_table_privilege('mv_garage_api', 'public.fuel_entries', 'SELECT') AND has_table_privilege('mv_garage_api', 'public.fuel_entries', 'INSERT')")
+[[ "$fuel_permissions" == t ]] || { echo "Fuel permissions unavailable in mv_garage_dev"; exit 1; }
+
 # Migration 012 must be applied on DEV before backend code can use its tables.
 energy=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c "SELECT to_regclass('public.vehicle_energy_sources') IS NOT NULL")
 receipt=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c "SELECT to_regclass('public.fuel_receipts') IS NOT NULL")
