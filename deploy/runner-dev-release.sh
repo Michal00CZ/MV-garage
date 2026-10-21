@@ -21,7 +21,7 @@ git_repo fetch --quiet origin main
 current_files=$(git_repo ls-tree -r --name-only HEAD database/migrations)
 while IFS= read -r path; do
   case "$path" in
-    database/migrations/00[1-9]_*.sql|database/migrations/010_auth_request_rate_limits.sql|database/migrations/011_vehicle_explicit_import.sql) ;;
+    database/migrations/00[1-9]_*.sql|database/migrations/010_auth_request_rate_limits.sql|database/migrations/011_vehicle_explicit_import.sql|database/migrations/012_energy_fueling_receipts.sql) ;;
     *) echo "Unexpected migration $path"; exit 1;;
   esac
 done <<< "$current_files"
@@ -63,6 +63,24 @@ BEGIN
  OR NOT has_table_privilege('mv_garage_api', 'public.fuel_entries', 'INSERT')
  THEN RAISE EXCEPTION 'API fuel permissions unavailable'; END IF;
 END $;
+SQL
+# Migration 012 must be applied on DEV before backend code can use its tables.
+energy=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c "SELECT to_regclass('public.vehicle_energy_sources') IS NOT NULL")
+receipt=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c "SELECT to_regclass('public.fuel_receipts') IS NOT NULL")
+if [[ "$energy" == f && "$receipt" == f ]]; then
+  BACKUP=/opt/mvserver/backups/mv-garage/dev-energy-$(date -u +%Y%m%dT%H%M%SZ).dump
+  docker exec mv-postgres-dev pg_dump -U mvpostgres -d "$DB" -Fc > "$BACKUP"
+  test -s "$BACKUP"
+  docker exec -i mv-postgres-dev pg_restore --list < "$BACKUP" >/dev/null
+  chmod 600 "$BACKUP"
+  echo "Verified DEV energy backup: $BACKUP"
+  docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" < "$REPO/database/migrations/012_energy_fueling_receipts.sql"
+elif [[ "$energy" != t || "$receipt" != t ]]; then
+  echo "Partial energy migration detected; refusing deployment"; exit 1
+fi
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" <<'SQL'
+GRANT SELECT, INSERT, UPDATE ON vehicle_energy_sources TO mv_garage_api;
+GRANT SELECT, INSERT ON fuel_receipts TO mv_garage_api;
 SQL
 # Migration 011 was applied by mvpostgres; grant the API role narrow rights
 # on the new mapping table. Idempotent and limited to this single relation.

@@ -58,7 +58,7 @@ project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"
  echo "PROD container not managed by Compose; manual configuration verification required"; exit 1;
 }
 # Fail if any future migration appears: this release supports 011 only.
-[[ "$(git_repo ls-tree -r --name-only HEAD database/migrations | tail -n 1)" ==  "database/migrations/011_vehicle_explicit_import.sql" ]] || {
+[[ "$(git_repo ls-tree -r --name-only HEAD database/migrations | tail -n 1)" ==  "database/migrations/012_energy_fueling_receipts.sql" ]] || {
  echo "New or unexpected migrations; inspect first"; exit 1;
 }
 existing=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c  "SELECT to_regclass('public.auth_request_rate_limits') IS NOT NULL")
@@ -87,6 +87,25 @@ BEGIN
  OR NOT has_table_privilege('mv_garage_prod_api', 'public.fuel_entries', 'INSERT')
  THEN RAISE EXCEPTION 'API fuel permissions unavailable'; END IF;
 END $;
+SQL
+# Back up and migrate only after verifying both new tables are absent.
+energy=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c "SELECT to_regclass('public.vehicle_energy_sources') IS NOT NULL")
+receipt=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c "SELECT to_regclass('public.fuel_receipts') IS NOT NULL")
+if [[ "$energy" == f && "$receipt" == f ]]; then
+  path="/opt/mvserver/backups/mv-garage/prod-energy-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  install -d -m 700 /opt/mvserver/backups/mv-garage
+  docker exec mv-postgres-dev pg_dump -U mvpostgres -d "$DB" -Fc > "$path"
+  test -s "$path"
+  docker exec -i mv-postgres-dev pg_restore --list < "$path" >/dev/null
+  chmod 600 "$path"
+  echo "Verified PROD energy backup: $path"
+  docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" < "$REPO/database/migrations/012_energy_fueling_receipts.sql"
+elif [[ "$energy" != t || "$receipt" != t ]]; then
+  echo "Partial energy migration detected; refusing deployment"; exit 1
+fi
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" <<'SQL'
+GRANT SELECT, INSERT, UPDATE ON vehicle_energy_sources TO mv_garage_prod_api;
+GRANT SELECT, INSERT ON fuel_receipts TO mv_garage_prod_api;
 SQL
 # Migration 011 was applied by mvpostgres; grant the API role narrow rights
 # on the new mapping table. Idempotent and limited to this single relation.
