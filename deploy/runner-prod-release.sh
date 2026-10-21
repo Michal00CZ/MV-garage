@@ -57,7 +57,7 @@ project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"
 [[ "$service" != "<no value>" && "$project" != "<no value>" && -n "$service" && -n "$project" ]] || {
  echo "PROD container not managed by Compose; manual configuration verification required"; exit 1;
 }
-# Fail if any future migration appears: this release supports 011 only.
+# Fail if any future migration appears: this release supports up to 012 only.
 [[ "$(git_repo ls-tree -r --name-only HEAD database/migrations | tail -n 1)" ==  "database/migrations/012_energy_fueling_receipts.sql" ]] || {
  echo "New or unexpected migrations; inspect first"; exit 1;
 }

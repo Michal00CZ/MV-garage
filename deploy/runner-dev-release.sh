@@ -17,7 +17,7 @@ git_repo fetch --quiet origin main
 [[ "$(git_repo rev-parse HEAD)" == "$(git_repo rev-parse origin/main)" ]] || {
   echo "Git sync has not caught up; retry when main HEAD is synced"; exit 1;
 }
-# Do not approve a surprise migration set; only known migrations 001..011.
+# Do not approve a surprise migration set; only known migrations 001..012.
 current_files=$(git_repo ls-tree -r --name-only HEAD database/migrations)
 while IFS= read -r path; do
   case "$path" in
