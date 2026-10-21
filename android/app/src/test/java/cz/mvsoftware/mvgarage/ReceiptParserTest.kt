@@ -74,4 +74,57 @@ class ReceiptParserTest {
         assertEquals("22.9", v.unitPrice)
         assertEquals("888.60", v.total)
     }
+    @Test fun actualMlKitOutputWithReversedColumnsAndCommaSpaces() {
+        val receipt = """
+            Položky (A) prodavà provozOvatel:
+            TOMEGAS s. r.o.
+            IC0. 25174363, DIC: CZ25174363
+            Táborská 260, Mi levsko
+            Hranická, Lipník nad BečVou
+            Cerpací stanice:
+            ČS LPG TOMEGAS
+            21. 10. 2026, 6:55:18
+            DD26008633
+            Zdenka
+            Z.
+            Datum a čas:
+            Vystavil:
+            Doklad:
+            Daňový doklad
+            Celkem
+            Cena/MJ
+            Název
+            Mnożstyí
+            DPH
+            888, 60
+            22, 90
+            38, 80 L X
+            (A)
+            21,
+            O%
+            LPG
+            88, 60 KE
+            Celken k úradè:
+            PLATEBNÍ KARTA
+            VISA 0
+            CZK 888, 60
+            21. 10.2026, 6:55:18
+            Schváleno
+            PRODEJ
+            Rekapitulace
+            DPH a
+            SPD
+            83, 42 KC
+            2, 15 KC/1, UU L
+        """.trimIndent()
+        val v = ReceiptParser.parse(receipt)
+        assertEquals("2026-10-21", v.date)
+        assertEquals("06:55", v.time)
+        assertEquals("LPG", v.energyType)
+        assertEquals("38.8", v.quantity)
+        assertEquals("22.9", v.unitPrice)
+        assertEquals("888.60", v.total)
+        assertEquals("Platební karta", v.payment)
+    }
+
 }
