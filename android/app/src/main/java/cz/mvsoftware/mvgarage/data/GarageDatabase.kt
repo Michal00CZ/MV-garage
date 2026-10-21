@@ -5,12 +5,36 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [VehicleEntity::class, FuelEntry::class], version = 4, exportSchema = false)
+@Database(entities = [VehicleEntity::class, FuelEntry::class], version = 5, exportSchema = false)
 abstract class GarageDatabase : RoomDatabase() {
     abstract fun vehicleDao(): VehicleDao
     abstract fun fuelDao(): FuelDao
 
     companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    "ALTER TABLE vehicles ADD COLUMN secondaryFuelType TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE vehicles ADD COLUMN primaryCapacityMilli INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE vehicles ADD COLUMN secondaryCapacityMilli INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE vehicles ADD COLUMN primaryRangeKm INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE vehicles ADD COLUMN secondaryRangeKm INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE fuel_entries ADD COLUMN energyType TEXT NOT NULL DEFAULT 'PETROL'",
+                    "ALTER TABLE fuel_entries ADD COLUMN fuelGrade TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE fuel_entries ADD COLUMN premiumFuel INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE fuel_entries ADD COLUMN fuelBrand TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE fuel_entries ADD COLUMN isFree INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE fuel_entries ADD COLUMN levelBefore INTEGER",
+                    "ALTER TABLE fuel_entries ADD COLUMN levelAfter INTEGER",
+                    "ALTER TABLE fuel_entries ADD COLUMN durationMinutes INTEGER",
+                    "ALTER TABLE fuel_entries ADD COLUMN place TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE fuel_entries ADD COLUMN paymentMethod TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE fuel_entries ADD COLUMN driverId TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE fuel_entries ADD COLUMN receiptUri TEXT NOT NULL DEFAULT ''"
+                ).forEach(db::execSQL)
+            }
+        }
+
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE vehicles ADD COLUMN serverId TEXT")

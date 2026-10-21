@@ -19,5 +19,17 @@ data class FuelEntry(
     val litersMilli: Long,
     val totalPriceCents: Long,
     val fullTank: Boolean,
-    val note: String = ""
+    val note: String = "",
+    val energyType: String = "PETROL",
+    val fuelGrade: String = "",
+    val premiumFuel: Boolean = false,
+    val fuelBrand: String = "",
+    val isFree: Boolean = false,
+    val levelBefore: Int? = null,
+    val levelAfter: Int? = null,
+    val durationMinutes: Int? = null,
+    val place: String = "",
+    val paymentMethod: String = "",
+    val driverId: String = "",
+    val receiptUri: String = ""
 )

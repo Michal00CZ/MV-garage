@@ -20,5 +20,10 @@ data class VehicleEntity(
     val notes: String = "",
     val serverId: String? = null,
     val syncAccount: String? = null,
-    val canInteract: Boolean = true
+    val canInteract: Boolean = true,
+    val secondaryFuelType: String = "",
+    val primaryCapacityMilli: Long = 0,
+    val secondaryCapacityMilli: Long = 0,
+    val primaryRangeKm: Long = 0,
+    val secondaryRangeKm: Long = 0
 )
