@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
 import cz.mvsoftware.mvgarage.data.FuelEntry
+import cz.mvsoftware.mvgarage.data.FuelDetails
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,9 +31,9 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     suspend fun fuelSnapshot(): List<FuelEntry> = fuel.snapshot()
     suspend fun acceptFuelRemote(entries: List<FuelEntry>) = fuel.acceptRemote(entries)
     fun addFuel(id: String, date: LocalDate, km: Long, milliLiters: Long,
-        cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit) {
+        cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
-            onResult(fuel.add(id, date, km, milliLiters, cents, full, note))
+            onResult(fuel.add(id, date, km, milliLiters, cents, full, note, details))
         }
     }
     fun addVehicle(name: String, make: String, model: String, onResult: (Boolean) -> Unit) {
