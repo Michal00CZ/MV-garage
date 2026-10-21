@@ -58,6 +58,7 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
     var newName by remember { mutableStateOf("") }
     var addingCustom by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     val actions = remember { mutableStateListOf<DraftAction>() }
@@ -66,7 +67,6 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Nový servis", style = MaterialTheme.typography.headlineSmall)
-        Text(vehicle?.name.orEmpty(), color = MaterialTheme.colorScheme.secondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(date, { date = it }, label = { Text("Datum (RRRR-MM-DD)") },
                 singleLine = true, modifier = Modifier.weight(1.3f))
@@ -117,19 +117,54 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                 }
             }
         }
-        Box {
-            Button(onClick = { picker = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Přidat servisní úkon") }
-            DropdownMenu(expanded = picker, onDismissRequest = { picker = false }) {
-                catalog.forEach { name ->
-                    DropdownMenuItem(text = { Text(name) }, onClick = {
-                        actions.add(DraftAction(name))
-                        picker = false
-                    })
+        Button(onClick = { search = ""; picker = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("+ Přidat servisní úkon")
+        }
+        if (picker) {
+            AlertDialog(
+                onDismissRequest = { picker = false },
+                title = { Text("Vybrat servisní úkon") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Hledat servisní úkon") }
+                        )
+                        TextButton(onClick = {
+                            newName = search.trim()
+                            picker = false
+                            addingCustom = true
+                        }) { Text("+ Vytvořit vlastní úkon") }
+                        HorizontalDivider()
+                        val results = catalog.filter {
+                            it.contains(search.trim(), ignoreCase = true)
+                        }
+                        Column(
+                            Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (results.isEmpty()) {
+                                Text("Žádný odpovídající úkon. Použij + Vytvořit vlastní úkon.")
+                            }
+                            results.forEach { name ->
+                                TextButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        actions.add(DraftAction(name))
+                                        picker = false
+                                    }
+                                ) { Text(name, modifier = Modifier.fillMaxWidth()) }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { picker = false }) { Text("Zavřít") }
                 }
-                DropdownMenuItem(text = { Text("+ Vlastní úkon") }, onClick = {
-                    picker = false; addingCustom = true
-                })
-            }
+            )
         }
         if (addingCustom) {
             OutlinedTextField(newName, { newName = it }, label = { Text("Název vlastního úkonu") },
