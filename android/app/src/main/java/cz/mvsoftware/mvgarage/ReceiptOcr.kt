@@ -27,7 +27,7 @@ object ReceiptParser {
         value.replace(Regex("""\s+"""), "").replace(',', '.').toBigDecimalOrNull()
 
     fun parse(raw: String): ReceiptValues {
-        val lines = raw.lines().map { it.trim().replace(Regex("\s+"), " ") }.filter { it.isNotBlank() }
+        val lines = raw.lines().map { it.trim().replace(Regex("""\s+"""), " ") }.filter { it.isNotBlank() }
         val joined = lines.joinToString(" ")
         val dateMatch = Regex("""\b(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(20\d{2})\b""")
             .find(joined)
