@@ -24,7 +24,7 @@ object ReceiptParser {
     private val amount = """(\d{1,6}(?:[.,]\d{1,3})?)"""
     private val decimalPattern = Regex(amount)
     private fun normalized(value: String): BigDecimal? =
-        value.replace(" ", "").replace(',', '.').toBigDecimalOrNull()
+        value.replace(Regex("""\\s+"""), "").replace(',', '.').toBigDecimalOrNull()
 
     fun parse(raw: String): ReceiptValues {
         val lines = raw.lines().map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotBlank() }
@@ -59,54 +59,71 @@ object ReceiptParser {
             Regex("""\bCNG\b""").containsMatchIn(upper) -> "CNG"
             else -> null
         }
-        // ML Kit may return each printed column as a separate line.
-        // Limit scanning to the item section, before payment/tax details.
-        val startItem = lines.indexOfFirst {
-            Regex("""\bMNO[ŽZ]STV[IÍ]\b|\bCENA/MJ\b|\bCENA\s*/\s*MJ\b""",
-                RegexOption.IGNORE_CASE).containsMatchIn(it)
-        }.let { if (it < 0) 0 else it }
-        val endItem = lines.indexOfFirst {
-            Regex("""CELKEM\s*K\s*[ÚU]HRAD|PLATEBN[IÍ]\s*KARTA|REKAPITULACE\s*DPH""",
-                RegexOption.IGNORE_CASE).containsMatchIn(it)
-        }.let { if (it <= startItem) lines.size else it }
-        val itemLines = lines.subList(startItem, endItem)
-        val itemText = itemLines.joinToString(" ")
+        // Printed receipt columns often arrive in right-to-left order from ML Kit:
+        // total, unit price, quantity. Keep the detected row within the item section.
         val decimalNumber = """\d{1,6}\s*[.,]\s*\d{2,3}"""
-        val qtyRegex = Regex("""($decimalNumber)\s*(?:kWh|kg|l|litru|litrů)\b""",
+        val numberRegex = Regex("""(?<!\d)($decimalNumber)(?!\d)""")
+        val quantityRegex = Regex("""($decimalNumber)\s*(?:kWh|kg|L)\b""",
             RegexOption.IGNORE_CASE)
-        val quantityCandidates = qtyRegex.findAll(itemText)
-            .mapNotNull { normalized(it.groupValues[1]) }.filter { it > BigDecimal.ZERO }
-            .distinct().toList()
-        val qty = quantityCandidates.singleOrNull()
-        // A short OCR item window may split "38,80 L x 22,90 = 888,60" across lines.
-        val unitPriceMatch = Regex(
-            """(?:kWh|kg|l)\s*[x×*]\s*($decimalNumber)""", RegexOption.IGNORE_CASE
-        ).find(itemText)
-        val priceAfterMultiply = unitPriceMatch?.groupValues?.get(1)?.let(::normalized)
-        val explicitPrice = Regex(
-            """(?:CENA\s*/\s*MJ|CENA\s*ZA\s*(?:L|KG|KWH)|K[CČ]\s*/\s*(?:L|KG|KWH))\s*[:=]?\s*($decimalNumber)""",
-            RegexOption.IGNORE_CASE).find(itemText)?.groupValues?.get(1)?.let(::normalized)
-        val price = priceAfterMultiply ?: explicitPrice
-        // Separate invoice amount from payment confirmation and excise-tax rates.
-        val totalLabels = lines.mapIndexedNotNull { index, line ->
-            if (Regex("""(?:CELKEM\s*K\s*[ÚU]HRAD[ĚE]?|K\s*[ÚU]HRAD[ĚE]?|^CELKEM\s*:?)""",
-                    RegexOption.IGNORE_CASE).containsMatchIn(line)) index else null
+        val quantityHits = lines.mapIndexedNotNull { index, line ->
+            quantityRegex.find(line)?.let { match ->
+                normalized(match.groupValues[1])?.let { index to it }
+            }
         }
-        val totals = totalLabels.mapNotNull { index ->
-            val fragment = lines.drop(index).take(3).joinToString(" ")
-            Regex("""($decimalNumber)\s*(?:K[CČ]|CZK)?\b""",
-                RegexOption.IGNORE_CASE).find(fragment)?.groupValues?.get(1)?.let(::normalized)
+        val headerIndex = lines.indexOfFirst {
+            Regex("""(?:CENA\s*/\s*MJ|MNO[ŽZŻ]STV|N[AÁ]ZEV)""",
+                RegexOption.IGNORE_CASE).containsMatchIn(it)
+        }
+        val itemQuantityHits = quantityHits.filter { (index, _) ->
+            index >= headerIndex.coerceAtLeast(0) &&
+                (headerIndex < 0 || index - headerIndex <= 15)
+        }
+        val quantityHit = itemQuantityHits.singleOrNull()
+        val quantity = quantityHit?.second
+        val nearby = quantityHit?.let { (index, _) ->
+            lines.subList((index - 8).coerceAtLeast(0), (index + 2).coerceAtMost(lines.size))
+        } ?: emptyList()
+        // The last number on the quantity line can be part of a multiplier.
+        // Unrelated fiscal values later on the receipt are excluded.
+        val quantityIndex = quantityHit?.first ?: -1
+        val candidateNumbers = if (quantityIndex >= 0) {
+            lines.subList((quantityIndex - 8).coerceAtLeast(0), quantityIndex)
+                .flatMap { line ->
+                    numberRegex.findAll(line).mapNotNull {
+                        normalized(it.groupValues[1])
+                    }.toList()
+                }
+        } else emptyList()
+        // Matching an amount with a unit price mathematically is more reliable
+        // than assuming ML Kit preserves the receipt's column order.
+        val amountCandidates = candidateNumbers.filter { it >= BigDecimal("1") }.distinct()
+        val pairs = amountCandidates.flatMap { possibleTotal ->
+            amountCandidates.filter { it != possibleTotal && it < possibleTotal }
+                .map { possiblePrice -> possiblePrice to possibleTotal }
+        }.filter { (possiblePrice, possibleTotal) ->
+            quantity != null &&
+                (quantity.multiply(possiblePrice) - possibleTotal).abs() <= BigDecimal("0.25")
         }.distinct()
-        val printedTotal = totals.singleOrNull()
-        val rowTotal = Regex("""=\s*($decimalNumber)""").find(itemText)
-            ?.groupValues?.get(1)?.let(::normalized)
-        // Use arithmetic to reject OCR false positives, not to substitute receipt prices.
-        val validated = qty != null && price != null && (printedTotal ?: rowTotal)?.let {
-            (qty.multiply(price) - it).abs() <= BigDecimal("0.25")
-        } == true
-        val finalQuantity = if (validated || quantityCandidates.size == 1) qty else null
-        val finalPrice = if (validated || priceAfterMultiply != null) price else null
-        val finalTotal = printedTotal ?: rowTotal
+        val selectedPair = pairs.singleOrNull()
+        // Payment terminal output offers a second independent confirmation.
+        val paymentTotal = lines.indexOfFirst {
+            Regex("""\bCZK\b""").containsMatchIn(it)
+        }.takeIf { it >= 0 }?.let { index ->
+            Regex("""\bCZK\s*($decimalNumber)""").find(lines[index])
+                ?.groupValues?.get(1)?.let(::normalized)
+        }
+        val printedPayable = lines.indexOfFirst {
+            Regex("""CELK[EA]M\s*K\s*[ÚU]RAD|CELKEM\s*K\s*ÚHRAD""",
+                RegexOption.IGNORE_CASE).containsMatchIn(it)
+        }.takeIf { it >= 0 }?.let { index ->
+            val line = lines[index]
+            val next = lines.getOrNull(index + 1).orEmpty()
+            numberRegex.find(line)?.groupValues?.get(1)?.let(::normalized)
+                ?: numberRegex.find(next)?.groupValues?.get(1)?.let(::normalized)
+        }
+        val unitPrice = selectedPair?.first
+        // Preserve the payment or payable figure; don't invent a calculated total.
+        val total = printedPayable ?: paymentTotal ?: selectedPair?.second
         val station = lines.take(4).firstOrNull {
             Regex("""(SHELL|OMV|ORLEN|BENZINA|TOMEGAS|MOL|EUROOIL|TANK\s*ONO|ČERPAC[IÍ]\s*STANICE|IONITY|TESLA|PREPOINT|ČEZ)""",
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
@@ -120,9 +137,9 @@ object ReceiptParser {
         val duration = Regex("""(?:DOBA\s*NAB[IÍ]JEN[IÍ]|DURATION)\s*:?\s*(\d{1,3})\s*MIN""",
             RegexOption.IGNORE_CASE).find(joined)?.groupValues?.get(1)
         // Prefer explicit total and never invent values when OCR is ambiguous.
-        return ReceiptValues(date, time, finalQuantity?.stripTrailingZeros()?.toPlainString(),
-            finalPrice?.stripTrailingZeros()?.toPlainString(),
-            finalTotal?.setScale(2, RoundingMode.HALF_UP)?.toPlainString(), grade, type,
+        return ReceiptValues(date, time, quantity?.stripTrailingZeros()?.toPlainString(),
+            unitPrice?.stripTrailingZeros()?.toPlainString(),
+            total?.setScale(2, RoundingMode.HALF_UP)?.toPlainString(), grade, type,
             station, payment, duration)
     }
 }
