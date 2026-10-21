@@ -21,6 +21,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.IconButton
 import androidx.core.content.FileProvider
+import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
 import java.util.UUID
@@ -30,6 +31,7 @@ private fun czMoney(cents: Long): String =
 
 @Composable
 fun FuelHistory(vehicleId: String, vm: GarageViewModel) {
+    val context = LocalContext.current
     val flow = remember(vehicleId) { vm.observeFuel(vehicleId) }
     val entries by flow.collectAsStateWithLifecycle(initialValue = emptyList())
     Text("Historie tankování", style = MaterialTheme.typography.headlineSmall)
@@ -41,12 +43,42 @@ fun FuelHistory(vehicleId: String, vm: GarageViewModel) {
             val d = Instant.ofEpochMilli(e.filledAt).atZone(ZoneId.systemDefault()).toLocalDate()
             Card {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                    Text(d.toString(), style = MaterialTheme.typography.titleMedium)
+                    val electric = e.energyType == "ELECTRICITY"
+                    val unit = if (electric) "kWh" else if (e.energyType in listOf("CNG","HYDROGEN")) "kg" else "l"
+                    Text((if (electric) "Nabíjení • " else "Tankování • ") +
+                        Instant.ofEpochMilli(e.filledAt).atZone(ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")),
+                        style = MaterialTheme.typography.titleMedium)
                     Text(e.odometerKm.toString() + " km  •  " +
-                        String.format(Locale.forLanguageTag("cs-CZ"), "%.3f l", e.litersMilli / 1000.0))
-                    Text(czMoney(e.totalPriceCents), color = Color(0xFFE83A32))
-                    if (e.fullTank) Text("Plná nádrž")
+                        String.format(Locale.forLanguageTag("cs-CZ"), "%.3f %s", e.litersMilli / 1000.0, unit))
+                    if (e.fuelGrade.isNotBlank() && !electric)
+                        Text(e.fuelGrade + if (e.premiumFuel) " · Prémiové" else "")
+                    Text(if (e.isFree) "Zdarma" else czMoney(e.totalPriceCents),
+                        color = Color(0xFFE83A32))
+                    if (e.levelBefore != null && e.levelAfter != null)
+                        Text("Úroveň: ${e.levelBefore} % → ${e.levelAfter} %")
+                    if (electric && e.durationMinutes != null) Text("Nabíjení: ${e.durationMinutes} min")
+                    if (e.place.isNotBlank()) Text("Místo: " + e.place)
+                    if (e.paymentMethod.isNotBlank()) Text("Platba: " + e.paymentMethod)
+                    if (e.fullTank && !electric) Text("Plná nádrž")
                     if (e.note.isNotBlank()) Text(e.note)
+                    if (e.receiptUri.isNotBlank() && File(e.receiptUri).exists()) {
+                        TextButton(onClick = {
+                            try {
+                                val image = File(e.receiptUri)
+                                val uri = FileProvider.getUriForFile(
+                                    context, context.packageName + ".fileprovider", image)
+                                val mime = when(image.extension.lowercase()) {
+                                    "png" -> "image/png"
+                                    "pdf" -> "application/pdf"
+                                    else -> "image/jpeg"
+                                }
+                                context.startActivity(Intent(Intent.ACTION_VIEW)
+                                    .setDataAndType(uri, mime)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            } catch (_: Exception) { /* No compatible viewer on device */ }
+                        }) { Text("Zobrazit účtenku") }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
