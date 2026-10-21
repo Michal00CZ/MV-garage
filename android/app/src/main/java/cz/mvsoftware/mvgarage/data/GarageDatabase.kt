@@ -5,12 +5,26 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [VehicleEntity::class, FuelEntry::class], version = 5, exportSchema = false)
+@Database(entities = [VehicleEntity::class, FuelEntry::class, ServiceEvent::class, ServiceAction::class, ServicePart::class, ServiceCustomAction::class], version = 6, exportSchema = false)
 abstract class GarageDatabase : RoomDatabase() {
     abstract fun vehicleDao(): VehicleDao
     abstract fun fuelDao(): FuelDao
+    abstract fun serviceDao(): ServiceDao
 
     companion object {
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS service_events (id TEXT NOT NULL PRIMARY KEY, vehicleId TEXT NOT NULL, performedAt INTEGER NOT NULL, odometerKm INTEGER NOT NULL, place TEXT NOT NULL, note TEXT NOT NULL, ownerAccount TEXT NOT NULL, FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_service_events_vehicleId ON service_events(vehicleId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS service_actions (id TEXT NOT NULL PRIMARY KEY, eventId TEXT NOT NULL, catalogName TEXT NOT NULL, finalPriceCents INTEGER, manualPrice INTEGER NOT NULL, position INTEGER NOT NULL, FOREIGN KEY(eventId) REFERENCES service_events(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_service_actions_eventId ON service_actions(eventId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS service_parts (id TEXT NOT NULL PRIMARY KEY, actionId TEXT NOT NULL, label TEXT NOT NULL, amount TEXT NOT NULL, priceCents INTEGER, position INTEGER NOT NULL, FOREIGN KEY(actionId) REFERENCES service_actions(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_service_parts_actionId ON service_parts(actionId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS service_catalog_custom (id TEXT NOT NULL PRIMARY KEY, ownerAccount TEXT NOT NULL, name TEXT NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_service_catalog_custom_ownerAccount_name ON service_catalog_custom(ownerAccount, name)")
+            }
+        }
+
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 listOf(
