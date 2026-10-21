@@ -302,6 +302,97 @@ class AuthClient(context: Context) {
         }
         return downloaded
     }
+
+    suspend fun uploadServices(
+        entries: List<cz.mvsoftware.mvgarage.data.ServiceWithActions>,
+        vehicleIds: Map<String, String>
+    ): Int {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        var created = 0
+        for (batch in entries.filter { vehicleIds.containsKey(it.event.vehicleId) }.chunked(50)) {
+            val array = JSONArray()
+            batch.forEach { entry ->
+                val e = entry.event
+                val actions = JSONArray()
+                entry.actions.sortedBy { it.action.position }.forEach { group ->
+                    val a = group.action
+                    val parts = JSONArray()
+                    group.parts.sortedBy { it.position }.forEach { p ->
+                        parts.put(JSONObject().put("id",p.id).put("label",p.label)
+                            .put("amount",p.amount).put("position",p.position)
+                            .put("price_cents",p.priceCents ?: JSONObject.NULL))
+                    }
+                    actions.put(JSONObject().put("id",a.id).put("name",a.catalogName)
+                        .put("position",a.position).put("manual_price",a.manualPrice)
+                        .put("final_price_cents",a.finalPriceCents ?: JSONObject.NULL)
+                        .put("parts",parts))
+                }
+                array.put(JSONObject().put("id",e.id)
+                    .put("vehicle_id",vehicleIds.getValue(e.vehicleId))
+                    .put("performed_at",java.time.Instant.ofEpochMilli(e.performedAt).toString())
+                    .put("odometer_km",e.odometerKm).put("place",e.place)
+                    .put("note",e.note).put("actions",actions))
+            }
+            created += call("/service/sync",JSONObject().put("events",array),bearer).getInt("created")
+        }
+        return created
+    }
+
+    suspend fun downloadServices(ownerEmail: String): List<cz.mvsoftware.mvgarage.data.ServiceWithActions> {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val array = call("/service/sync",bearer=bearer).getJSONArray("events")
+        return (0 until array.length()).map { i ->
+            val e = array.getJSONObject(i)
+            val groups = e.getJSONArray("actions")
+            cz.mvsoftware.mvgarage.data.ServiceWithActions(
+                event = cz.mvsoftware.mvgarage.data.ServiceEvent(
+                    id=e.getString("id"),vehicleId=e.getString("vehicle_id"),
+                    performedAt=java.time.Instant.parse(e.getString("performed_at")).toEpochMilli(),
+                    odometerKm=e.getLong("odometer_km"),
+                    place=e.optString("place"),note=e.optString("note"),
+                    ownerAccount=ownerEmail
+                ),
+                actions=(0 until groups.length()).map { j ->
+                    val a = groups.getJSONObject(j)
+                    val parts = a.getJSONArray("parts")
+                    cz.mvsoftware.mvgarage.data.ActionWithParts(
+                        action=cz.mvsoftware.mvgarage.data.ServiceAction(
+                            id=a.getString("id"),eventId=e.getString("id"),
+                            catalogName=a.getString("name"),
+                            finalPriceCents=if(a.isNull("final_price_cents")) null else a.getLong("final_price_cents"),
+                            manualPrice=a.optBoolean("manual_price"),position=a.getInt("position")
+                        ),
+                        parts=(0 until parts.length()).map { k ->
+                            val p = parts.getJSONObject(k)
+                            cz.mvsoftware.mvgarage.data.ServicePart(
+                                id=p.getString("id"),actionId=a.getString("id"),
+                                label=p.getString("label"),amount=p.optString("amount"),
+                                priceCents=if(p.isNull("price_cents")) null else p.getLong("price_cents"),
+                                position=p.getInt("position")
+                            )
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun syncServiceCatalog(
+        ownerEmail: String,
+        local: List<cz.mvsoftware.mvgarage.data.ServiceCustomAction>
+    ): List<cz.mvsoftware.mvgarage.data.ServiceCustomAction> {
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        local.filter { it.ownerAccount == ownerEmail }.forEach {
+            call("/service/catalog",JSONObject().put("name",it.name),bearer)
+        }
+        val array = call("/service/catalog",bearer=bearer).getJSONArray("actions")
+        return (0 until array.length()).map { i ->
+            val e=array.getJSONObject(i)
+            cz.mvsoftware.mvgarage.data.ServiceCustomAction(
+                id=e.getString("id"),ownerAccount=ownerEmail,name=e.getString("name"))
+        }
+    }
+
     suspend fun logout() = execute {
         token()?.let { call("/auth/logout", bearer = it) }
         prefs.edit().remove("session").apply()
