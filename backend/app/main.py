@@ -559,6 +559,42 @@ def set_primary_vehicle(data: VehiclePrimaryRequest, user: dict = Depends(requir
     return {"primary_vehicle_id": str(data.vehicle_id)}
 
 
+@app.get("/vehicles/{vehicle_id}/drivers")
+def vehicle_drivers(vehicle_id: UUID, user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        vehicle = conn.execute(
+            """SELECT id,owner_account_id FROM vehicles
+               WHERE id=%s AND deleted_at IS NULL""", (vehicle_id,)
+        ).fetchone()
+        if not vehicle:
+            raise HTTPException(404,"Vozidlo nebylo nalezeno")
+        if vehicle["owner_account_id"] == user["id"]:
+            rows = conn.execute(
+                """SELECT a.id,a.display_name,a.email FROM accounts a
+                   WHERE a.id=%s AND a.deleted_at IS NULL
+                   UNION ALL
+                   SELECT a.id,a.display_name,a.email
+                   FROM vehicle_access va JOIN accounts a ON a.id=va.account_id
+                   WHERE va.vehicle_id=%s AND va.status='ACTIVE'
+                     AND a.deleted_at IS NULL""",
+                (user["id"],vehicle_id)
+            ).fetchall()
+        else:
+            allowed = conn.execute(
+                """SELECT 1 FROM vehicle_access va
+                   JOIN vehicle_effective_state st ON st.vehicle_id=va.vehicle_id
+                   WHERE va.vehicle_id=%s AND va.account_id=%s
+                     AND va.status='ACTIVE' AND st.drivers_may_interact""",
+                (vehicle_id,user["id"])
+            ).fetchone()
+            if not allowed:
+                raise HTTPException(403,"Vozidlo není dostupné")
+            rows = [{"id":user["id"],"display_name":user["display_name"],
+                     "email":user["email"]}]
+    return {"drivers":[{"id":str(r["id"]), "name":r["display_name"] or r["email"]}
+                       for r in rows]}
+
+
 class EnergySourceInput(BaseModel):
     slot: int = Field(ge=1, le=2)
     energy_type: str = Field(pattern=r"^(PETROL|DIESEL|LPG|CNG|ELECTRICITY|HYDROGEN|OTHER)$")
