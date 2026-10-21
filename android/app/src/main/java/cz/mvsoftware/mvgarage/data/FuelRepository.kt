@@ -21,10 +21,10 @@ class FuelRepository(private val dao: FuelDao, private val vehicles: VehicleDao)
         val at = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         dao.insert(FuelEntry(vehicleId = vehicleId, filledAt = at, odometerKm = km,
             litersMilli = milliLiters, totalPriceCents = priceCents, fullTank = fullTank,
-            note = note.trim(), energyType = details.energyType, fuelGrade = details.fuelGrade, premiumFuel = details.premiumFuel, fuelBrand = details.fuelBrand, isFree = details.isFree, levelBefore = details.levelBefore, levelAfter = details.levelAfter, durationMinutes = details.durationMinutes, place = details.place, paymentMethod = details.paymentMethod))
+            note = note.trim(), energyType = details.energyType, fuelGrade = details.fuelGrade, premiumFuel = details.premiumFuel, fuelBrand = details.fuelBrand, isFree = details.isFree, levelBefore = details.levelBefore, levelAfter = details.levelAfter, durationMinutes = details.durationMinutes, place = details.place, paymentMethod = details.paymentMethod, receiptUri = details.receiptUri))
         if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(odometerKm = km))
         return true
     }
 }
 
-data class FuelDetails(val energyType: String = "PETROL", val fuelGrade: String = "", val premiumFuel: Boolean = false, val fuelBrand: String = "", val isFree: Boolean = false, val levelBefore: Int? = null, val levelAfter: Int? = null, val durationMinutes: Int? = null, val place: String = "", val paymentMethod: String = "")
+data class FuelDetails(val energyType: String = "PETROL", val fuelGrade: String = "", val premiumFuel: Boolean = false, val fuelBrand: String = "", val isFree: Boolean = false, val levelBefore: Int? = null, val levelAfter: Int? = null, val durationMinutes: Int? = null, val place: String = "", val paymentMethod: String = "", val receiptUri: String = "")
