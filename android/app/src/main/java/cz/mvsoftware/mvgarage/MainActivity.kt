@@ -243,6 +243,7 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: () -> Unit) {
     var name by remember(vehicle.id) { mutableStateOf(vehicle.name) }
