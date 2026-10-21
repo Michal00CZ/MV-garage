@@ -41,6 +41,9 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         }
     }
 
+    fun saveEnergy(id: String, primary: String, secondary: String, capacity: Long, secondaryCapacity: Long, range: Long, secondaryRange: Long, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(repository.updateEnergy(id, primary, secondary, capacity, secondaryCapacity, range, secondaryRange)) }
+    }
     fun saveVehicle(
         id: String, name: String, make: String, model: String,
         plate: String, vin: String, year: Int?, engine: String, fuel: String,
