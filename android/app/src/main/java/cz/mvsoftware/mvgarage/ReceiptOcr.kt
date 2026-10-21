@@ -74,8 +74,13 @@ object ReceiptParser {
             Regex("""(?:CENA\s*/\s*MJ|MNO[ŽZŻ]STV|N[AÁ]ZEV)""",
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
         }
+        val itemEndIndex = lines.indexOfFirst {
+            Regex("""PLATEBN[IÍ]\\s*KART|CELK[EA]M\\s*K\\s*[ÚU]HRAD|REKAPITULACE\\s*DPH""",
+                RegexOption.IGNORE_CASE).containsMatchIn(it)
+        }.let { if (it < 0) lines.size else it }
         val itemQuantityHits = quantityHits.filter { (index, _) ->
-            (headerIndex < 0 || (index >= headerIndex && index - headerIndex <= 18))
+            index < itemEndIndex &&
+                (headerIndex < 0 || (index >= headerIndex && index - headerIndex <= 18))
         }
         val quantityHit = itemQuantityHits.singleOrNull()
         val quantity = quantityHit?.second
