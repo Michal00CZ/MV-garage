@@ -6,6 +6,8 @@ rate limiting, monitoring and integration tests. Mobile sync is not yet provided
 from __future__ import annotations
 
 import hashlib
+import base64
+import binascii
 import hmac
 import os
 import secrets
@@ -794,3 +796,80 @@ def upload_fuel(data: FuelSyncRequest, user: dict = Depends(require_user)):
                         (x.odometer_km,x.vehicle_id,user["id"],x.odometer_km)
                     )
     return {"created":created}
+
+
+class ReceiptUpload(BaseModel):
+    fuel_entry_id: UUID
+    file_name: str = Field(min_length=1, max_length=120)
+    mime_type: str = Field(pattern=r"^(image/jpeg|image/png|application/pdf)$")
+    data_base64: str = Field(min_length=1, max_length=7000000)
+
+
+def require_owned_fuel(conn: psycopg.Connection, fuel_id: UUID, account_id: UUID):
+    row = conn.execute(
+        """SELECT f.id FROM fuel_entries f
+           JOIN vehicles v ON v.id=f.vehicle_id
+           JOIN vehicle_effective_state st ON st.vehicle_id=v.id
+           WHERE f.id=%s AND v.owner_account_id=%s AND v.deleted_at IS NULL
+             AND f.deleted_at IS NULL AND st.owner_can_interact""",
+        (fuel_id,account_id)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404,"Tankování nebylo nalezeno nebo není dostupné")
+
+
+@app.post("/fuel/receipt")
+def upload_receipt(data: ReceiptUpload, user: dict = Depends(require_user)):
+    try:
+        content = base64.b64decode(data.data_base64,validate=True)
+    except (binascii.Error,ValueError):
+        raise HTTPException(422,"Neplatná data přílohy") from None
+    if not 1 <= len(content) <= 5*1024*1024:
+        raise HTTPException(413,"Účtenka je příliš velká (maximálně 5 MB)")
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            require_owned_fuel(conn,data.fuel_entry_id,user["id"])
+            existing = conn.execute(
+                "SELECT content FROM fuel_receipts WHERE fuel_entry_id=%s FOR UPDATE",
+                (data.fuel_entry_id,)
+            ).fetchone()
+            if existing:
+                if hashlib.sha256(bytes(existing["content"])).digest() != hashlib.sha256(content).digest():
+                    raise HTTPException(409,"K tankování už patří jiná účtenka")
+                return {"saved":True}
+            conn.execute(
+                """INSERT INTO fuel_receipts
+                   (fuel_entry_id,file_name,mime_type,content)
+                   VALUES (%s,%s,%s,%s)""",
+                (data.fuel_entry_id,data.file_name,data.mime_type,content)
+            )
+    return {"saved":True}
+
+
+@app.get("/fuel/receipts")
+def list_receipts(user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        rows = conn.execute(
+            """SELECT r.fuel_entry_id FROM fuel_receipts r
+               JOIN fuel_entries f ON f.id=r.fuel_entry_id
+               JOIN vehicles v ON v.id=f.vehicle_id
+               JOIN vehicle_effective_state st ON st.vehicle_id=v.id
+               WHERE v.owner_account_id=%s AND st.owner_can_interact
+                 AND v.deleted_at IS NULL AND f.deleted_at IS NULL""",
+            (user["id"],)
+        ).fetchall()
+    return {"fuel_entry_ids":[str(r["fuel_entry_id"]) for r in rows]}
+
+
+@app.get("/fuel/receipt/{fuel_entry_id}")
+def download_receipt(fuel_entry_id: UUID, user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        require_owned_fuel(conn,fuel_entry_id,user["id"])
+        row = conn.execute(
+            "SELECT file_name,mime_type,content FROM fuel_receipts WHERE fuel_entry_id=%s",
+            (fuel_entry_id,)
+        ).fetchone()
+    if not row:
+        raise HTTPException(404,"Příloha nebyla nalezena")
+    return {"file_name":row["file_name"],"mime_type":row["mime_type"],
+            "data_base64":base64.b64encode(bytes(row["content"])).decode("ascii")}
