@@ -81,39 +81,64 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
         Text("Servisní úkony", style = MaterialTheme.typography.titleLarge)
         actions.forEachIndexed { index, action ->
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text("${index + 1}. ${action.name}", style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f))
-                        TextButton(onClick = { actions.remove(action) }) { Text("Odebrat") }
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${index + 1}. ${action.name}",
+                            style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        OutlinedTextField(
+                            value = action.price,
+                            onValueChange = { action.price = it; action.manual = true },
+                            label = { Text("Celkem Kč") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.width(108.dp)
+                        )
+                        IconButton(onClick = { actions.remove(action) }, modifier = Modifier.size(32.dp)) {
+                            Text("−", color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.titleLarge)
+                        }
                     }
-                    Text("Položky jsou volitelné. Cenu úkonu lze přepsat.", style = MaterialTheme.typography.bodySmall)
-                    action.parts.forEachIndexed { pos, part ->
-                        HorizontalDivider()
-                        OutlinedTextField(part.name, { part.name = it }, label = { Text("Položka ${pos + 1} – název") },
-                            modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    action.parts.forEach { part ->
+                        Row(Modifier.fillMaxWidth(),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedTextField(part.name, { part.name = it },
+                                placeholder = { Text("Název") }, singleLine = true,
+                                modifier = Modifier.weight(1.7f))
                             OutlinedTextField(part.quantity, { part.quantity = it },
-                                label = { Text("Množství / jednotka") }, modifier = Modifier.weight(1f))
+                                placeholder = { Text("Množ.") }, singleLine = true,
+                                modifier = Modifier.weight(0.85f))
                             OutlinedTextField(part.price, { part.price = it; action.refresh() },
-                                label = { Text("Cena Kč") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1f))
-                        }
-                        TextButton(onClick = { action.parts.remove(part); action.refresh() }) { Text("Odebrat položku") }
-                    }
-                    TextButton(onClick = { action.parts.add(DraftPart()); action.refresh() }) { Text("+ Přidat položku") }
-                    OutlinedTextField(action.price, {
-                        action.price = it
-                        action.manual = true
-                    }, label = { Text("Výsledná cena úkonu (Kč)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth())
-                    if (action.manual && action.parts.isNotEmpty()) {
-                        TextButton(onClick = { action.manual = false; action.refresh() }) {
-                            Text("Obnovit součet položek")
+                                placeholder = { Text("Kč") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(0.95f))
+                            IconButton(onClick = {
+                                action.parts.remove(part)
+                                action.refresh()
+                            }, modifier = Modifier.size(28.dp)) {
+                                Text("−", color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.titleMedium)
+                            }
                         }
                     }
-                    Text("Do celkové ceny: ${money(action.finalPrice()).ifBlank { "Nezadáno" }} Kč")
+                    Row(Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            action.parts.add(DraftPart())
+                            action.refresh()
+                        }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                            Text("+ Přidat položku")
+                        }
+                        if (action.manual && action.parts.isNotEmpty()) {
+                            TextButton(onClick = { action.manual = false; action.refresh() },
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                                Text("Obnovit součet")
+                            }
+                        }
+                    }
                 }
             }
         }
