@@ -768,6 +768,21 @@ def upload_fuel(data: FuelSyncRequest, user: dict = Depends(require_user)):
                     ).fetchone()
                     if not authorized:
                         raise HTTPException(422,"Řidič není přiřazený k vozidlu")
+                neighboring = conn.execute(
+                    """SELECT
+                       (SELECT max(odometer_km) FROM fuel_entries
+                        WHERE vehicle_id=%s AND fueled_at<=%s AND deleted_at IS NULL)
+                            AS previous_km,
+                       (SELECT min(odometer_km) FROM fuel_entries
+                        WHERE vehicle_id=%s AND fueled_at>=%s AND deleted_at IS NULL)
+                            AS next_km""",
+                    (x.vehicle_id,x.filled_at,x.vehicle_id,x.filled_at)
+                ).fetchone()
+                if (neighboring["previous_km"] is not None and
+                    Decimal(x.odometer_km) < neighboring["previous_km"] or
+                    neighboring["next_km"] is not None and
+                    Decimal(x.odometer_km) > neighboring["next_km"]):
+                    raise HTTPException(422,"Stav tachometru odporuje chronologii vozidla")
                 inserted = conn.execute(
                     """INSERT INTO fuel_entries
                        (id,vehicle_id,created_by_account_id,fueled_at,odometer_km,
