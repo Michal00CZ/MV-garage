@@ -24,10 +24,10 @@ object ReceiptParser {
     private val amount = """(\d{1,6}(?:[.,]\d{1,3})?)"""
     private val decimalPattern = Regex(amount)
     private fun normalized(value: String): BigDecimal? =
-        value.replace(Regex("""\\s+"""), "").replace(',', '.').toBigDecimalOrNull()
+        value.replace(Regex("""\s+"""), "").replace(',', '.').toBigDecimalOrNull()
 
     fun parse(raw: String): ReceiptValues {
-        val lines = raw.lines().map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotBlank() }
+        val lines = raw.lines().map { it.trim().replace(Regex("\s+"), " ") }.filter { it.isNotBlank() }
         val joined = lines.joinToString(" ")
         val dateMatch = Regex("""\b(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(20\d{2})\b""")
             .find(joined)
@@ -75,7 +75,7 @@ object ReceiptParser {
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
         }
         val itemEndIndex = lines.indexOfFirst {
-            Regex("""PLATEBN[IÍ]\\s*KART|CELK[EA]M\\s*K\\s*[ÚU]HRAD|REKAPITULACE\\s*DPH""",
+            Regex("""PLATEBN[IÍ]\s*KART|CELK[EA]M\s*K\s*[ÚU]HRAD|REKAPITULACE\s*DPH""",
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
         }.let { if (it < 0) lines.size else it }
         val itemQuantityHits = quantityHits.filter { (index, _) ->
