@@ -646,6 +646,17 @@ class FuelSyncItem(BaseModel):
     total_price_cents: int = Field(ge=0)
     full_tank: bool
     note: str = Field(default="", max_length=4000)
+    energy_type: str = Field(default="OTHER", pattern=r"^(PETROL|DIESEL|LPG|CNG|ELECTRICITY|HYDROGEN|OTHER)$")
+    fuel_grade: str = Field(default="", max_length=60)
+    premium_fuel: bool = False
+    fuel_brand: str = Field(default="", max_length=120)
+    is_free: bool = False
+    level_before: int | None = Field(default=None, ge=0, le=100)
+    level_after: int | None = Field(default=None, ge=0, le=100)
+    duration_minutes: int | None = Field(default=None, ge=0)
+    place: str = Field(default="", max_length=300)
+    payment_method: str = Field(default="", max_length=80)
+    driver_account_id: UUID | None = None
 
 
 class FuelSyncRequest(BaseModel):
@@ -659,7 +670,10 @@ def download_fuel(user: dict = Depends(require_user)):
     with app.state.pool.connection() as conn:
         rows = conn.execute(
             """SELECT f.id,f.vehicle_id,f.fueled_at,f.odometer_km,
-                      f.quantity,f.total_cost,f.is_full_tank,f.note
+                      f.quantity,f.total_cost,f.is_full_tank,f.note,
+                      f.energy_type,f.fuel_grade,f.premium_fuel,f.fuel_brand,
+                      f.is_free,f.level_before,f.level_after,f.duration_minutes,
+                      f.place,f.payment_method,f.driver_account_id
                FROM fuel_entries f JOIN vehicles v ON v.id=f.vehicle_id
                JOIN vehicle_effective_state st ON st.vehicle_id=v.id
                WHERE v.owner_account_id=%s AND v.deleted_at IS NULL
@@ -674,7 +688,13 @@ def download_fuel(user: dict = Depends(require_user)):
          "odometer_km":int(r["odometer_km"]),
          "liters_milli":int((r["quantity"]*1000).to_integral_value(rounding=ROUND_HALF_UP)),
          "total_price_cents":int((r["total_cost"]*100).to_integral_value(rounding=ROUND_HALF_UP)),
-         "full_tank":r["is_full_tank"] or False, "note":r["note"] or ""}
+         "full_tank":r["is_full_tank"] or False, "note":r["note"] or "",
+         "energy_type":r["energy_type"], "fuel_grade":r["fuel_grade"],
+         "premium_fuel":r["premium_fuel"], "fuel_brand":r["fuel_brand"],
+         "is_free":r["is_free"], "level_before":r["level_before"],
+         "level_after":r["level_after"], "duration_minutes":r["duration_minutes"],
+         "place":r["place"], "payment_method":r["payment_method"],
+         "driver_account_id":str(r["driver_account_id"]) if r["driver_account_id"] else None}
         for r in rows
     ]}
 
@@ -683,6 +703,13 @@ def download_fuel(user: dict = Depends(require_user)):
 def upload_fuel(data: FuelSyncRequest, user: dict = Depends(require_user)):
     if len({x.id for x in data.entries}) != len(data.entries):
         raise HTTPException(422, "Duplicitní ID tankování v dávce")
+    if any(x.is_free and x.total_price_cents != 0 or
+           x.level_before is not None and x.level_after is not None and
+           x.level_after < x.level_before for x in data.entries):
+        raise HTTPException(422,"Neplatná cena zdarma nebo úroveň nádrže")
+    if any(x.energy_type == "ELECTRICITY" and
+           x.duration_minutes is not None and x.duration_minutes == 0 for x in data.entries):
+        raise HTTPException(422,"Doba nabíjení musí být kladná nebo nevyplněná")
     if len(data.entries) == 0:
         return {"created":0}
     with app.state.pool.connection() as conn:
@@ -715,15 +742,46 @@ def upload_fuel(data: FuelSyncRequest, user: dict = Depends(require_user)):
                 quantity = Decimal(x.liters_milli)/1000
                 total = Decimal(x.total_price_cents)/100
                 per_unit = (total/quantity).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                store_type = x.energy_type if x.energy_type in (
+                    "PETROL","DIESEL","LPG","CNG","ELECTRICITY") else "OTHER"
+                unit = "KWH" if x.energy_type == "ELECTRICITY" else (
+                    "KG" if x.energy_type in ("CNG","HYDROGEN") else "L")
+                # A historical source ID is retained even after later
+                # changes to the vehicle's energy configuration.
+                source = conn.execute(
+                    """SELECT id FROM vehicle_energy_sources
+                       WHERE vehicle_id=%s AND energy_type=%s
+                         AND valid_from<=%s
+                         AND (valid_until IS NULL OR valid_until>=%s)
+                       ORDER BY valid_from DESC LIMIT 1""",
+                    (x.vehicle_id,x.energy_type,x.filled_at,x.filled_at)
+                ).fetchone()
+                source_id = source["id"] if source else None
+                driver = x.driver_account_id or user["id"]
+                if driver != user["id"]:
+                    authorized = conn.execute(
+                        """SELECT 1 FROM vehicle_access
+                           WHERE vehicle_id=%s AND account_id=%s AND status='ACTIVE'""",
+                        (x.vehicle_id,driver)
+                    ).fetchone()
+                    if not authorized:
+                        raise HTTPException(422,"Řidič není přiřazený k vozidlu")
                 inserted = conn.execute(
                     """INSERT INTO fuel_entries
                        (id,vehicle_id,created_by_account_id,fueled_at,odometer_km,
                         fuel_type,quantity,quantity_unit,price_per_unit,total_cost,
-                        currency_code,is_full_tank,note)
-                       VALUES (%s,%s,%s,%s,%s,'OTHER',%s,'L',%s,%s,'CZK',%s,%s)
+                        currency_code,is_full_tank,note,energy_type,fuel_grade,
+                        premium_fuel,fuel_brand,is_free,level_before,level_after,
+                        duration_minutes,place,payment_method,driver_account_id,
+                        energy_source_id)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'CZK',%s,%s,%s,%s,
+                               %s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON CONFLICT (id) DO NOTHING RETURNING id""",
                     (x.id,x.vehicle_id,user["id"],x.filled_at,
-                     x.odometer_km,quantity,per_unit,total,x.full_tank,x.note)
+                     x.odometer_km,store_type,quantity,unit,per_unit,total,
+                     x.full_tank,x.note,x.energy_type,x.fuel_grade,x.premium_fuel,
+                     x.fuel_brand,x.is_free,x.level_before,x.level_after,
+                     x.duration_minutes,x.place,x.payment_method,driver,source_id)
                 ).fetchone()
                 created += int(inserted is not None)
                 if inserted is not None:
