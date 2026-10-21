@@ -47,7 +47,7 @@ private class DraftAction(name: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) {
+fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit, onSaved: () -> Unit = {}) {
     val vehicle by vm.observeVehicle(vehicleId).collectAsStateWithLifecycle(initialValue = null)
     val custom by vm.customServiceActions().collectAsStateWithLifecycle(initialValue = emptyList())
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
@@ -168,7 +168,7 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit)
                         actions.map { a -> ServiceDraftAction(a.name, a.finalPrice(), a.manual,
                             a.parts.map { p -> ServiceDraftPart(p.name, p.quantity, cents(p.price)) }) }) { ok ->
                         saving = false
-                        if (ok) onBack() else error = "Servis se nepodařilo uložit."
+                        if (ok) { onSaved(); onBack() } else error = "Servis se nepodařilo uložit."
                     }
                 }
             }
