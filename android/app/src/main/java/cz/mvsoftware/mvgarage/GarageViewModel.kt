@@ -32,6 +32,7 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     suspend fun primarySelected(account: String, serverId: String) = repository.selectPrimary(account, serverId)
     fun observeFuel(id: String): Flow<List<FuelEntry>> = fuel.observe(id)
     suspend fun fuelSnapshot(): List<FuelEntry> = fuel.snapshot()
+    suspend fun attachFuelReceipt(id: String, path: String) = fuel.restoreReceipt(id, path)
     suspend fun acceptFuelRemote(entries: List<FuelEntry>) = fuel.acceptRemote(entries)
     fun addFuel(id: String, date: LocalDate, km: Long, milliLiters: Long,
         cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit, details: FuelDetails = FuelDetails()) {
