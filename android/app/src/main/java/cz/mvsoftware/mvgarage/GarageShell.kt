@@ -71,6 +71,9 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             byServerId[serverId]?.let { entry.copy(vehicleId = it) }
         }
         vm.acceptFuelRemote(downloaded)
+        auth.syncReceiptUploads(localEntries.filter { it.vehicleId in active })
+        val current = vm.fuelSnapshot().filter { it.vehicleId in active }
+        for ((id, path) in auth.downloadMissingReceipts(current)) vm.attachFuelReceipt(id, path)
     }
 
     LaunchedEffect(auth.user?.email) {
