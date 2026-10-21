@@ -557,6 +557,86 @@ def set_primary_vehicle(data: VehiclePrimaryRequest, user: dict = Depends(requir
     return {"primary_vehicle_id": str(data.vehicle_id)}
 
 
+class EnergySourceInput(BaseModel):
+    slot: int = Field(ge=1, le=2)
+    energy_type: str = Field(pattern=r"^(PETROL|DIESEL|LPG|CNG|ELECTRICITY|HYDROGEN|OTHER)$")
+    capacity_milli: int = Field(gt=0)
+    range_km: int = Field(default=0, ge=0)
+
+
+class VehicleEnergyInput(BaseModel):
+    vehicle_id: UUID
+    sources: list[EnergySourceInput] = Field(min_length=1, max_length=2)
+
+
+@app.get("/vehicles/energy")
+def list_vehicle_energy(user: dict = Depends(require_user)):
+    with app.state.pool.connection() as conn:
+        rows = conn.execute(
+            """SELECT s.id,s.vehicle_id,s.slot,s.energy_type,s.capacity_milli,
+                      s.range_km,s.valid_from
+               FROM vehicle_energy_sources s
+               JOIN vehicles v ON v.id=s.vehicle_id
+               WHERE v.owner_account_id=%s AND v.deleted_at IS NULL
+                 AND s.valid_until IS NULL
+               ORDER BY s.vehicle_id,s.slot""", (user["id"],)
+        ).fetchall()
+    return {"sources": [{**r, "id":str(r["id"]), "vehicle_id":str(r["vehicle_id"]),
+                         "valid_from":r["valid_from"].isoformat()} for r in rows]}
+
+
+@app.post("/vehicles/energy")
+def set_vehicle_energy(data: VehicleEnergyInput, user: dict = Depends(require_user)):
+    slots = [v.slot for v in data.sources]
+    types = [v.energy_type for v in data.sources]
+    if sorted(slots) != list(range(1,len(slots)+1)) or len(set(types)) != len(types):
+        raise HTTPException(422,"Zdroje musí mít slot 1 a případně 2 a různé druhy energie")
+    if any(s.energy_type == "ELECTRICITY" and s.range_km <= 0 for s in data.sources):
+        raise HTTPException(422,"Elektrická baterie potřebuje kladný dojezd")
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            vehicle = conn.execute(
+                "SELECT id,owner_account_id FROM vehicles WHERE id=%s AND deleted_at IS NULL FOR UPDATE",
+                (data.vehicle_id,)
+            ).fetchone()
+            if not vehicle or vehicle["owner_account_id"] != user["id"]:
+                raise HTTPException(404,"Vozidlo nebylo nalezeno")
+            state = conn.execute(
+                "SELECT owner_can_interact FROM vehicle_effective_state WHERE vehicle_id=%s",
+                (data.vehicle_id,)
+            ).fetchone()
+            if not state or not state["owner_can_interact"]:
+                raise HTTPException(403,"Vozidlo je uzamčené")
+            old = conn.execute(
+                """SELECT slot,energy_type,capacity_milli,range_km
+                   FROM vehicle_energy_sources
+                   WHERE vehicle_id=%s AND valid_until IS NULL
+                   ORDER BY slot FOR UPDATE""", (data.vehicle_id,)
+            ).fetchall()
+            expected = [(x.slot,x.energy_type,x.capacity_milli,x.range_km) for x in data.sources]
+            actual = [(x["slot"],x["energy_type"],x["capacity_milli"],x["range_km"]) for x in old]
+            if actual == expected:
+                return {"changed":False}
+            conn.execute(
+                """UPDATE vehicle_energy_sources SET valid_until=now()
+                   WHERE vehicle_id=%s AND valid_until IS NULL""", (data.vehicle_id,)
+            )
+            for source in data.sources:
+                conn.execute(
+                    """INSERT INTO vehicle_energy_sources
+                       (vehicle_id,slot,energy_type,capacity_milli,range_km)
+                       VALUES (%s,%s,%s,%s,%s)""",
+                    (data.vehicle_id,source.slot,source.energy_type,
+                     source.capacity_milli,source.range_km)
+                )
+            conn.execute(
+                """UPDATE vehicles SET fuel_type=%s,version=version+1,
+                         updated_at=now() WHERE id=%s""",
+                (data.sources[0].energy_type,data.vehicle_id)
+            )
+    return {"changed":True}
+
+
 class FuelSyncItem(BaseModel):
     id: UUID
     vehicle_id: UUID
