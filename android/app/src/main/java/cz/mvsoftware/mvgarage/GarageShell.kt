@@ -227,10 +227,10 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             if (!route.startsWith("vehicle/")) {
                 ActiveVehicleBar(
                     vehicles = vehicles,
-                    selectedId = if (route.startsWith("fuel/")) {
+                    selectedId = if ((route.startsWith("fuel/") || route.startsWith("service/"))) {
                         backStack?.arguments?.getString("id")
                     } else selectedVehicle?.id,
-                    selectorEnabled = !route.startsWith("fuel/"),
+                    selectorEnabled = !(route.startsWith("fuel/") || route.startsWith("service/")),
                     onSelect = { selectedVehicleId = it },
                     onGarage = { openTab("garage") }
                 )
@@ -275,6 +275,13 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     VehicleDetailScreen(vm, entry.arguments?.getString("id").orEmpty()) {
                         nav.popBackStack()
                     }
+                }
+                composable(
+                    "service/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType })
+                ) { entry ->
+                    ServiceEntryPage(vm, entry.arguments?.getString("id").orEmpty(),
+                        onBack = { nav.popBackStack() })
                 }
                 composable(
                     "fuel/{id}?energy={energy}",
@@ -343,6 +350,14 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)
                         ) { Text("⚡  Nabíjení") }
+                    }
+                    Button(enabled = selectedVehicle?.canInteract == true,
+                        onClick = {
+                            actionsOpen = false
+                            selectedVehicle?.let { nav.navigate("service/${it.id}") }
+                        }, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)) {
+                        Text("🔧  Servis")
                     }
                     if (selectedVehicle == null) {
                         Text("Nejdřív přidej vozidlo v Mojí garáži.",
