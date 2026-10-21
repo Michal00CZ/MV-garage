@@ -7,6 +7,8 @@ import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
 import cz.mvsoftware.mvgarage.data.FuelEntry
 import cz.mvsoftware.mvgarage.data.FuelDetails
+import cz.mvsoftware.mvgarage.data.ServiceRepository
+import cz.mvsoftware.mvgarage.data.ServiceDraftAction
 import cz.mvsoftware.mvgarage.data.EnergySetup
 import java.time.LocalDate
 import java.time.LocalTime
@@ -17,7 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository) : ViewModel() {
+class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository) : ViewModel() {
     private val activeAccount = MutableStateFlow<String?>(null)
     val vehicles = combine(repository.vehicles, activeAccount) { all, account ->
         all.filter { it.syncAccount == null || (account != null && it.syncAccount == account) }
@@ -40,6 +42,18 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
+        }
+    }
+    fun observeServices(vehicleId: String) = service.observe(vehicleId)
+    fun customServiceActions() = service.custom(activeAccount.value.orEmpty())
+    fun addCustomServiceAction(name: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(service.saveCustom(activeAccount.value.orEmpty(), name)) }
+    }
+    fun addService(id: String, date: LocalDate, time: LocalTime, km: Long,
+        place: String, note: String, actions: List<ServiceDraftAction>,
+        onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            onResult(service.add(id,date,time,km,place,note,activeAccount.value.orEmpty(),actions))
         }
     }
     fun addVehicle(name: String, make: String, model: String, energy: EnergySetup,
@@ -66,8 +80,8 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     }
 }
 
-class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository) : ViewModelProvider.Factory {
+class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        GarageViewModel(repository, fuel) as T
+        GarageViewModel(repository, fuel, service) as T
 }
