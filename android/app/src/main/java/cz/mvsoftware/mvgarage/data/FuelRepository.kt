@@ -21,6 +21,10 @@ class FuelRepository(private val dao: FuelDao, private val vehicles: VehicleDao)
         val vehicle = vehicles.getById(vehicleId) ?: return false
         if (!vehicle.canInteract) return false
         val at = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val previous = dao.previousOdometer(vehicleId, at)
+        val next = dao.nextOdometer(vehicleId, at)
+        if (previous != null && km < previous || next != null && km > next) return false
+
         dao.insert(FuelEntry(vehicleId = vehicleId, filledAt = at, odometerKm = km,
             litersMilli = milliLiters, totalPriceCents = priceCents, fullTank = fullTank,
             note = note.trim(), energyType = details.energyType, fuelGrade = details.fuelGrade, premiumFuel = details.premiumFuel, fuelBrand = details.fuelBrand, isFree = details.isFree, levelBefore = details.levelBefore, levelAfter = details.levelAfter, durationMinutes = details.durationMinutes, place = details.place, paymentMethod = details.paymentMethod, receiptUri = details.receiptUri))
