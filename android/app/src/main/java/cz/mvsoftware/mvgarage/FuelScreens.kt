@@ -104,7 +104,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     var km by remember { mutableStateOf("") }
     var liters by remember { mutableStateOf("") }
     var total by remember { mutableStateOf("") }
-    var full by remember { mutableStateOf(true) }
+    var full by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
@@ -422,7 +422,10 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Row(modifier = Modifier.weight(if (electric) 1f else 1.2f),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(checked = skipLevels, onCheckedChange = { skipLevels = it })
+            Checkbox(checked = skipLevels, onCheckedChange = {
+                skipLevels = it
+                if (it) full = false
+            })
             Text(if (electric) "Nezadávat úroveň baterie" else "Nezadávat úroveň nádrže",
                 style = MaterialTheme.typography.bodySmall, maxLines = 2,
                 modifier = Modifier.weight(1f))
@@ -430,7 +433,16 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         if (!electric) {
             Row(modifier = Modifier.weight(0.8f),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Checkbox(checked = full, onCheckedChange = { full = it })
+                Checkbox(checked = full && !skipLevels && levels.endInclusive >= 100f,
+                    onCheckedChange = { checked ->
+                        full = checked
+                        if (checked) {
+                            skipLevels = false
+                            levels = levels.start..100f
+                        } else if (levels.endInclusive >= 100f) {
+                            levels = levels.start..99f
+                        }
+                    })
                 Text("Plná nádrž", style = MaterialTheme.typography.bodySmall,
                     maxLines = 2, modifier = Modifier.weight(1f))
             }
@@ -438,7 +450,10 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     }
     if (!skipLevels) {
         Text("Před: ${levels.start.toInt()} % – Po: ${levels.endInclusive.toInt()} %")
-        RangeSlider(value = levels, onValueChange = { levels = it }, valueRange = 0f..100f)
+        RangeSlider(value = levels, onValueChange = { updated ->
+            levels = updated
+            if (!electric) full = updated.endInclusive >= 100f
+        }, valueRange = 0f..100f)
         if (electric) {
             val rangeKm = if (chosen == vehicle?.fuelType) vehicle?.primaryRangeKm ?: 0
                 else vehicle?.secondaryRangeKm ?: 0
@@ -474,7 +489,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         val l = ml ?: return@Button
         val p = cents ?: return@Button
         saving = true
-        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full && !electric, note, { ok ->
+        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full && !electric && !skipLevels && levels.endInclusive >= 100f, note, { ok ->
             saving = false
             error = !ok
             if (ok) onSaved()
