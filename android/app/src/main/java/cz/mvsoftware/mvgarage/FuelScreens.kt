@@ -87,7 +87,7 @@ fun FuelHistory(vehicleId: String, vm: GarageViewModel) {
 }
 
 @Composable
-fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
+fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "", onSaved: () -> Unit) {
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
     var clock by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0).toString()) }
     var km by remember { mutableStateOf("") }
@@ -99,8 +99,10 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     val vehicle by remember(vehicleId) { vm.observeVehicle(vehicleId) }
         .collectAsStateWithLifecycle(initialValue = null)
-    var chosen by remember(vehicleId, vehicle?.fuelType) {
-        mutableStateOf(vehicle?.fuelType?.takeIf { it.isNotBlank() } ?: "PETROL")
+    var chosen by remember(vehicleId, vehicle?.fuelType, initialEnergy) {
+        val options = setOf("PETROL","DIESEL","LPG","CNG","ELECTRICITY","HYDROGEN","OTHER")
+        mutableStateOf(initialEnergy.takeIf { it in options }
+            ?: vehicle?.fuelType?.takeIf { it in options } ?: "PETROL")
     }
     var grade by remember { mutableStateOf("N95") }
     var premium by remember { mutableStateOf(false) }
