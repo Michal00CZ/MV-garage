@@ -69,7 +69,12 @@ object ReceiptParser {
             Regex("""(?:K[CČ]/(?:L|KG|KWH)|CENA\s*(?:ZA\s*)?(?:L|KG|KWH)|JEDNOTKOV[AÁ])\s*[:=]?\s*(\d{1,5}(?:[.,]\d{1,4})?)""",
                 RegexOption.IGNORE_CASE).findAll(line).map { it.groupValues[1] }.toList()
         }.distinct()
-        val unitPrice = priceMatches.singleOrNull()?.let(::normalized)
+        val rowPrices = lines.flatMap { line ->
+            Regex("""\d{1,5}(?:[.,]\d{1,3})?\s*(?:kWh|kg|l)\s*[x×*]\s*(\d{1,5}(?:[.,]\d{1,4})?)""",
+                RegexOption.IGNORE_CASE).findAll(line).map { it.groupValues[1] }.toList()
+        }
+        val unitPrices = (priceMatches + rowPrices).distinct()
+        val unitPrice = unitPrices.singleOrNull()?.let(::normalized)
         val totalMatches = lines.filter {
             Regex("""CELKEM|K\s*ÚHRADĚ|K\s*UHRAD[EĚ]|TOTAL|ZAPLACENO|ČÁSTKA""",
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
