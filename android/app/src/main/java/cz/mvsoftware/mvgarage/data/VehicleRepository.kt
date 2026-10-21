@@ -30,14 +30,20 @@ class VehicleRepository(private val dao: VehicleDao) {
 
     // Keep additional vehicles as local copies for future sync, even on Free.
     // Only the primary vehicle is accessible without a paid entitlement.
-    suspend fun addVehicle(name: String, make: String, model: String, account: String?): Boolean {
-        if (name.isBlank()) return false
+    suspend fun addVehicle(name: String, make: String, model: String, account: String?,
+                           energy: EnergySetup): Boolean {
+        if (name.isBlank() || !energy.isValid()) return false
         val existing = dao.all()
         val scoped = existing.filter { it.syncAccount == null || it.syncAccount == account }
         val primary = scoped.none { it.isPrimary }
         dao.insert(VehicleEntity(name = name.trim(), make = make.trim(),
             model = model.trim(), isPrimary = primary,
-            canInteract = primary, syncAccount = account))
+            canInteract = primary, syncAccount = account,
+            fuelType = energy.primary, secondaryFuelType = energy.secondary,
+            primaryCapacityMilli = energy.capacityMilli,
+            secondaryCapacityMilli = energy.secondaryCapacityMilli,
+            primaryRangeKm = energy.rangeKm, secondaryRangeKm = energy.secondaryRangeKm,
+            energyDirty = true))
         return true
     }
 
@@ -85,5 +91,20 @@ class VehicleRepository(private val dao: VehicleDao) {
             productionYear = year, engine = engine.trim(), fuelType = fuel.trim(),
             odometerKm = kilometers, notes = notes.trim()))
         return true
+    }
+}
+
+data class EnergySetup(
+    val primary: String, val capacityMilli: Long, val rangeKm: Long = 0,
+    val secondary: String = "", val secondaryCapacityMilli: Long = 0,
+    val secondaryRangeKm: Long = 0
+) {
+    fun isValid(): Boolean {
+        val allowed = setOf("PETROL","DIESEL","LPG","CNG","ELECTRICITY","HYDROGEN","OTHER")
+        return primary in allowed && primary != secondary && capacityMilli > 0 &&
+            (secondary.isBlank() || secondary in allowed && secondaryCapacityMilli > 0) &&
+            rangeKm >= 0 && secondaryRangeKm >= 0 &&
+            (primary != "ELECTRICITY" || rangeKm > 0) &&
+            (secondary != "ELECTRICITY" || secondaryRangeKm > 0)
     }
 }
