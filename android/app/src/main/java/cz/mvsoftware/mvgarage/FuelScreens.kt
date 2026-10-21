@@ -18,8 +18,6 @@ import java.util.Locale
 import cz.mvsoftware.mvgarage.data.FuelDetails
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalContext
@@ -141,7 +139,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
             style = MaterialTheme.typography.headlineSmall)
         Box {
             IconButton(onClick = { receiptMenu = true }) {
-                Icon(Icons.Default.CameraAlt, contentDescription = "Přidat účtenku")
+                Text("📷")
             }
             DropdownMenu(expanded = receiptMenu, onDismissRequest = { receiptMenu = false }) {
                 DropdownMenuItem(text = { Text("Vyfotit účtenku") }, onClick = {
