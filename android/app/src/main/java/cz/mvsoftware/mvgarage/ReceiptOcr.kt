@@ -90,7 +90,10 @@ object ReceiptParser {
         val candidateNumbers = if (quantityIndex >= 0) {
             (lines.subList((quantityIndex - 8).coerceAtLeast(0), quantityIndex) +
                 listOf(lines[quantityIndex].replaceFirst(quantityRegex, " ")) +
-                lines.drop(quantityIndex + 1).take(5))
+                lines.drop(quantityIndex + 1).take(5).takeWhile {
+                    !Regex("""^(?:SAZBA|SPOT[ŘR]EBN[IÍ]|DA[ŇN]\b|REKAPITULACE)""",
+                        RegexOption.IGNORE_CASE).containsMatchIn(it)
+                })
                 .flatMap { line ->
                     numberRegex.findAll(line).mapNotNull {
                         normalized(it.groupValues[1])
