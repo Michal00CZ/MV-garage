@@ -555,11 +555,10 @@ private fun RecordsPage(vm: GarageViewModel, vehicleId: String?, name: String?) 
 private fun FuelEntryPage(vm: GarageViewModel, id: String, initialEnergy: String = "", onBack: () -> Unit, onSaved: () -> Unit = {}) {
     BackHandler(onBack = onBack)
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        TextButton(onClick = onBack) { Text("← Zpět") }
         FuelEditor(id, vm, initialEnergy = initialEnergy, onSaved = { onSaved(); onBack() })
     }
 }
