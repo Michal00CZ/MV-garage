@@ -19,7 +19,7 @@ import cz.mvsoftware.mvgarage.data.FuelDetails
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
+import androidx.core.content.FileProvider
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
 import java.util.UUID
@@ -106,12 +106,17 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
             } ?: error("Nelze otevřít obrázek")
         }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) saveReceipt { file ->
-            file.outputStream().use { stream ->
-                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, stream))
-            }
+    var pendingPhoto by remember { mutableStateOf("") }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val file = File(pendingPhoto)
+        if (saved && file.exists() && file.length() > 0L) {
+            receiptPath = file.absolutePath
+            receiptError = false
+        } else {
+            file.delete()
+            receiptError = true
         }
+        pendingPhoto = ""
     }
     val electric = chosen == "ELECTRICITY"
     val unit = when(chosen) {
@@ -144,7 +149,17 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, onSaved: () -> Unit) {
             DropdownMenu(expanded = receiptMenu, onDismissRequest = { receiptMenu = false }) {
                 DropdownMenuItem(text = { Text("Vyfotit účtenku") }, onClick = {
                     receiptMenu = false
-                    camera.launch(null)
+                    try {
+                        val folder = File(context.filesDir, "fuel_receipts")
+                        check(folder.exists() || folder.mkdirs())
+                        val file = File(folder, UUID.randomUUID().toString() + ".jpg")
+                        pendingPhoto = file.absolutePath
+                        camera.launch(FileProvider.getUriForFile(
+                            context, context.packageName + ".fileprovider", file))
+                    } catch (_: Exception) {
+                        pendingPhoto = ""
+                        receiptError = true
+                    }
                 })
                 DropdownMenuItem(text = { Text("Vybrat fotografii") }, onClick = {
                     receiptMenu = false
