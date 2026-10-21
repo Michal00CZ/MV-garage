@@ -25,5 +25,6 @@ data class VehicleEntity(
     val primaryCapacityMilli: Long = 0,
     val secondaryCapacityMilli: Long = 0,
     val primaryRangeKm: Long = 0,
-    val secondaryRangeKm: Long = 0
+    val secondaryRangeKm: Long = 0,
+    val energyDirty: Boolean = false
 )

@@ -19,6 +19,7 @@ abstract class GarageDatabase : RoomDatabase() {
                     "ALTER TABLE vehicles ADD COLUMN secondaryCapacityMilli INTEGER NOT NULL DEFAULT 0",
                     "ALTER TABLE vehicles ADD COLUMN primaryRangeKm INTEGER NOT NULL DEFAULT 0",
                     "ALTER TABLE vehicles ADD COLUMN secondaryRangeKm INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE vehicles ADD COLUMN energyDirty INTEGER NOT NULL DEFAULT 0",
                     "ALTER TABLE fuel_entries ADD COLUMN energyType TEXT NOT NULL DEFAULT 'PETROL'",
                     "ALTER TABLE fuel_entries ADD COLUMN fuelGrade TEXT NOT NULL DEFAULT ''",
                     "ALTER TABLE fuel_entries ADD COLUMN premiumFuel INTEGER NOT NULL DEFAULT 0",

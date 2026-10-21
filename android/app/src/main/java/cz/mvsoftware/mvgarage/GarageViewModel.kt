@@ -26,6 +26,9 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     fun observeVehicle(id: String) = repository.observeVehicle(id)
     suspend fun syncSnapshot() = repository.snapshot()
     suspend fun acceptRemote(account: String, remote: List<RemoteVehicle>) = repository.mergeRemote(account, remote)
+    suspend fun acceptRemoteEnergy(account: String, sources: List<RemoteEnergySource>) =
+        repository.mergeEnergy(account, sources)
+    suspend fun energySynced(id: String) = repository.markEnergySynced(id)
     suspend fun primarySelected(account: String, serverId: String) = repository.selectPrimary(account, serverId)
     fun observeFuel(id: String): Flow<List<FuelEntry>> = fuel.observe(id)
     suspend fun fuelSnapshot(): List<FuelEntry> = fuel.snapshot()

@@ -1,5 +1,7 @@
 package cz.mvsoftware.mvgarage.data
 
+import cz.mvsoftware.mvgarage.RemoteEnergySource
+
 class VehicleRepository(private val dao: VehicleDao) {
     suspend fun snapshot(): List<VehicleEntity> = dao.all()
 
@@ -44,8 +46,30 @@ class VehicleRepository(private val dao: VehicleDao) {
         val current = dao.getById(id) ?: return false
         dao.update(current.copy(fuelType = primary, secondaryFuelType = secondary,
             primaryCapacityMilli = capacity, secondaryCapacityMilli = if (secondary.isBlank()) 0 else secondaryCapacity,
-            primaryRangeKm = range, secondaryRangeKm = if (secondary.isBlank()) 0 else secondaryRange))
+            primaryRangeKm = range, secondaryRangeKm = if (secondary.isBlank()) 0 else secondaryRange,
+            energyDirty = true))
         return true
+    }
+
+    suspend fun mergeEnergy(account: String, sources: List<RemoteEnergySource>) {
+        val groups = sources.groupBy { it.vehicleId }
+        for (vehicle in dao.all().filter { it.syncAccount == account && it.serverId != null && !it.energyDirty }) {
+            val entries = groups[vehicle.serverId].orEmpty()
+            if (entries.isEmpty()) continue
+            val p = entries.firstOrNull { it.slot == 1 } ?: continue
+            val second = entries.firstOrNull { it.slot == 2 }
+            dao.update(vehicle.copy(
+                fuelType = p.energyType, secondaryFuelType = second?.energyType.orEmpty(),
+                primaryCapacityMilli = p.capacityMilli,
+                secondaryCapacityMilli = second?.capacityMilli ?: 0,
+                primaryRangeKm = p.rangeKm,
+                secondaryRangeKm = second?.rangeKm ?: 0
+            ))
+        }
+    }
+    suspend fun markEnergySynced(vehicleId: String) {
+        val current = dao.getById(vehicleId) ?: return
+        dao.update(current.copy(energyDirty = false))
     }
 
     suspend fun updateDetails(
