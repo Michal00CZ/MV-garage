@@ -75,19 +75,17 @@ object ReceiptParser {
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
         }
         val itemQuantityHits = quantityHits.filter { (index, _) ->
-            index >= headerIndex.coerceAtLeast(0) &&
-                (headerIndex < 0 || index - headerIndex <= 15)
+            (headerIndex < 0 || (index >= headerIndex && index - headerIndex <= 18))
         }
         val quantityHit = itemQuantityHits.singleOrNull()
         val quantity = quantityHit?.second
-        val nearby = quantityHit?.let { (index, _) ->
-            lines.subList((index - 8).coerceAtLeast(0), (index + 2).coerceAtMost(lines.size))
-        } ?: emptyList()
         // The last number on the quantity line can be part of a multiplier.
         // Unrelated fiscal values later on the receipt are excluded.
         val quantityIndex = quantityHit?.first ?: -1
         val candidateNumbers = if (quantityIndex >= 0) {
-            lines.subList((quantityIndex - 8).coerceAtLeast(0), quantityIndex)
+            (lines.subList((quantityIndex - 8).coerceAtLeast(0), quantityIndex) +
+                listOf(lines[quantityIndex].replaceFirst(quantityRegex, " ")) +
+                lines.drop(quantityIndex + 1).take(2))
                 .flatMap { line ->
                     numberRegex.findAll(line).mapNotNull {
                         normalized(it.groupValues[1])
@@ -123,7 +121,12 @@ object ReceiptParser {
         }
         val unitPrice = selectedPair?.first
         // Preserve the payment or payable figure; don't invent a calculated total.
-        val total = printedPayable ?: paymentTotal ?: selectedPair?.second
+        val total = when {
+            selectedPair != null && paymentTotal == selectedPair.second -> paymentTotal
+            selectedPair != null && printedPayable == selectedPair.second -> printedPayable
+            paymentTotal != null && printedPayable != null && paymentTotal != printedPayable -> paymentTotal
+            else -> printedPayable ?: paymentTotal ?: selectedPair?.second
+        }
         val station = lines.take(4).firstOrNull {
             Regex("""(SHELL|OMV|ORLEN|BENZINA|TOMEGAS|MOL|EUROOIL|TANK\s*ONO|ČERPAC[IÍ]\s*STANICE|IONITY|TESLA|PREPOINT|ČEZ)""",
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
