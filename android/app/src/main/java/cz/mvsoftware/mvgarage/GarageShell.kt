@@ -277,11 +277,16 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     }
                 }
                 composable(
-                    "fuel/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.StringType })
+                    "fuel/{id}?energy={energy}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType },
+                        navArgument("energy") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        })
                 ) { entry ->
                     val id = entry.arguments?.getString("id").orEmpty()
-                    FuelEntryPage(vm, id, onBack = { nav.popBackStack() }, onSaved = {
+                    val energy = entry.arguments?.getString("energy").orEmpty()
+                    FuelEntryPage(vm, id, energy, onBack = { nav.popBackStack() }, onSaved = {
                         val account = auth.user?.email
                         if (account != null) scope.launch {
                             try { reconcileFuel(account) }
@@ -307,15 +312,37 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 ) {
                     Text("Nový záznam", color = Color.White,
                         style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        enabled = selectedVehicle?.canInteract == true,
-                        onClick = {
-                            actionsOpen = false
-                            selectedVehicle?.let { nav.navigate("fuel/${it.id}") }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) { Text("⛽  Tankování") }
+                    val hasElectric = selectedVehicle?.fuelType == "ELECTRICITY" ||
+                        selectedVehicle?.secondaryFuelType == "ELECTRICITY"
+                    val hasCombustion = selectedVehicle?.fuelType != "ELECTRICITY" ||
+                        selectedVehicle.secondaryFuelType.isNotBlank() &&
+                        selectedVehicle.secondaryFuelType != "ELECTRICITY"
+                    if (hasCombustion) {
+                        Button(
+                            enabled = selectedVehicle?.canInteract == true,
+                            onClick = {
+                                actionsOpen = false
+                                selectedVehicle?.let {
+                                    val energy = if (it.fuelType == "ELECTRICITY")
+                                        it.secondaryFuelType else it.fuelType
+                                    nav.navigate("fuel/${it.id}?energy=$energy")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("⛽  Tankování") }
+                    }
+                    if (hasElectric) {
+                        Button(
+                            enabled = selectedVehicle?.canInteract == true,
+                            onClick = {
+                                actionsOpen = false
+                                selectedVehicle?.let { nav.navigate("fuel/${it.id}?energy=ELECTRICITY") }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("⚡  Nabíjení") }
+                    }
                     if (selectedVehicle == null) {
                         Text("Nejdřív přidej vozidlo v Mojí garáži.",
                             color = Color(0xFFAAAAAA), fontSize = 12.sp)
@@ -524,7 +551,7 @@ private fun RecordsPage(vm: GarageViewModel, vehicleId: String?, name: String?) 
 }
 
 @Composable
-private fun FuelEntryPage(vm: GarageViewModel, id: String, onBack: () -> Unit, onSaved: () -> Unit = {}) {
+private fun FuelEntryPage(vm: GarageViewModel, id: String, initialEnergy: String = "", onBack: () -> Unit, onSaved: () -> Unit = {}) {
     BackHandler(onBack = onBack)
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -532,6 +559,6 @@ private fun FuelEntryPage(vm: GarageViewModel, id: String, onBack: () -> Unit, o
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TextButton(onClick = onBack) { Text("← Zpět") }
-        FuelEditor(id, vm, onSaved = { onSaved(); onBack() })
+        FuelEditor(id, vm, initialEnergy = initialEnergy, onSaved = { onSaved(); onBack() })
     }
 }
