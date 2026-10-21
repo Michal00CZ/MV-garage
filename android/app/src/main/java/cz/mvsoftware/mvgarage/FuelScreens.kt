@@ -105,6 +105,9 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             ?: vehicle?.fuelType?.takeIf { it in options } ?: "PETROL")
     }
     var grade by remember { mutableStateOf("N95") }
+    LaunchedEffect(chosen) {
+        grade = when(chosen) { "PETROL" -> "N95"; "DIESEL" -> "B7"; else -> "" }
+    }
     var premium by remember { mutableStateOf(false) }
     var brand by remember { mutableStateOf("") }
     var free by remember { mutableStateOf(false) }
@@ -327,7 +330,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         val l = ml ?: return@Button
         val p = cents ?: return@Button
         saving = true
-        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full, note, { ok ->
+        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full && !electric, note, { ok ->
             saving = false
             error = !ok
             if (ok) onSaved()
