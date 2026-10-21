@@ -46,6 +46,18 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     var syncError by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
 
+    suspend fun reconcileEnergy(account: String) {
+        val pending = vm.syncSnapshot().filter {
+            it.syncAccount == account && it.serverId != null && it.energyDirty &&
+                it.primaryCapacityMilli > 0 && it.canInteract
+        }
+        for (vehicle in pending) {
+            auth.updateRemoteEnergy(vehicle)
+            vm.energySynced(vehicle.id)
+        }
+        vm.acceptRemoteEnergy(account, auth.listRemoteEnergy())
+    }
+
     suspend fun reconcileFuel(account: String) {
         val snapshot = vm.syncSnapshot().filter { it.syncAccount == account && it.serverId != null }
         val byLocalId = snapshot.associate { it.id to requireNotNull(it.serverId) }
@@ -78,6 +90,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 remote.isEmpty() && pending.isNotEmpty() -> {
                     auth.importVehicles(pending)
                     vm.acceptRemote(account, auth.listRemoteVehicles())
+                    reconcileEnergy(account)
                     reconcileFuel(account)
                 }
                 pending.isEmpty() -> {
@@ -98,12 +111,21 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         val account = auth.user?.email
         if (account != null && !syncing && mergeChoices == null) {
             scope.launch {
-                try { reconcileFuel(account) }
+                try { reconcileEnergy(account); reconcileFuel(account) }
                 catch (_: Exception) {
                     // Offline is expected: local entries are never discarded.
                     // The next resume/login or successful entry save retries.
                 }
             }
+        }
+    }
+    val pendingEnergyIds = vehicles.filter { it.energyDirty && it.serverId != null && it.canInteract }
+        .map { it.id to listOf(it.fuelType, it.secondaryFuelType, it.primaryCapacityMilli.toString(), it.secondaryCapacityMilli.toString()) }
+    LaunchedEffect(auth.user?.email, pendingEnergyIds) {
+        val account = auth.user?.email
+        if (account != null && pendingEnergyIds.isNotEmpty() && !syncing) {
+            try { reconcileEnergy(account) }
+            catch (e: Exception) { syncError = e.message ?: "Změna zdroje energie zůstala v telefonu." }
         }
     }
     val choices = mergeChoices
@@ -156,6 +178,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                             if (target == null) throw AuthFailure("Primární vozidlo nebylo nalezeno.")
                             auth.choosePrimary(target)
                             vm.acceptRemote(account ?: return@launch, auth.listRemoteVehicles())
+                            reconcileEnergy(account)
                             reconcileFuel(account)
                         } catch (e: Exception) {
                             syncError = e.message ?: "Synchronizace se nezdařila."
