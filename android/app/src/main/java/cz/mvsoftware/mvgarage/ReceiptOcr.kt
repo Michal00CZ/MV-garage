@@ -59,51 +59,54 @@ object ReceiptParser {
             Regex("""\bCNG\b""").containsMatchIn(upper) -> "CNG"
             else -> null
         }
-        // Item lines are often split by OCR into columns and separate rows.
-        // Prefer an item tuple over isolated numerical matches (e.g. tax rates).
-        val itemLine = Regex(
-            """(\d{1,5}[.,]\d{1,3})\s*(kWh|kg|l)\s*[x×*]\s*(\d{1,5}[.,]\d{1,4})\s*(?:=)?\s*(\d{1,7}[.,]\d{2})?""",
-            RegexOption.IGNORE_CASE
-        )
-        val itemRows = lines.mapIndexedNotNull { index, line ->
-            // Join at most three adjacent OCR lines, not the entire receipt.
-            val section = lines.drop(index).take(3).joinToString(" ")
-            itemLine.find(section)?.let { hit ->
-                val q = normalized(hit.groupValues[1])
-                val unit = hit.groupValues[2].uppercase()
-                val p = normalized(hit.groupValues[3])
-                val sum = hit.groupValues[4].takeIf { it.isNotBlank() }?.let(::normalized)
-                if (q != null && p != null && q > BigDecimal.ZERO && p > BigDecimal.ZERO)
-                    Triple(q to unit, p, sum)
-                else null
-            }
-        }.distinct()
-        val receiptTotalLines = lines.filter {
-            Regex("""CELKEM\s*K\s*[ÚU]HRAD[ĚE]|K\s*[ÚU]HRAD[ĚE]|^\s*CELKEM\s*:?\s*\d|TOTAL\s*:?\s*\d""",
+        // ML Kit may return each printed column as a separate line.
+        // Limit scanning to the item section, before payment/tax details.
+        val startItem = lines.indexOfFirst {
+            Regex("""\bMNO[ŽZ]STV[IÍ]\b|\bCENA/MJ\b|\bCENA\s*/\s*MJ\b""",
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
+        }.let { if (it < 0) 0 else it }
+        val endItem = lines.indexOfFirst {
+            Regex("""CELKEM\s*K\s*[ÚU]HRAD|PLATEBN[IÍ]\s*KARTA|REKAPITULACE\s*DPH""",
+                RegexOption.IGNORE_CASE).containsMatchIn(it)
+        }.let { if (it <= startItem) lines.size else it }
+        val itemLines = lines.subList(startItem, endItem)
+        val itemText = itemLines.joinToString(" ")
+        val decimalNumber = """\d{1,6}\s*[.,]\s*\d{2,3}"""
+        val qtyRegex = Regex("""($decimalNumber)\s*(?:kWh|kg|l|litru|litrů)\b""",
+            RegexOption.IGNORE_CASE)
+        val quantityCandidates = qtyRegex.findAll(itemText)
+            .mapNotNull { normalized(it.groupValues[1]) }.filter { it > BigDecimal.ZERO }
+            .distinct().toList()
+        val qty = quantityCandidates.singleOrNull()
+        // A short OCR item window may split "38,80 L x 22,90 = 888,60" across lines.
+        val unitPriceMatch = Regex(
+            """(?:kWh|kg|l)\s*[x×*]\s*($decimalNumber)""", RegexOption.IGNORE_CASE
+        ).find(itemText)
+        val priceAfterMultiply = unitPriceMatch?.groupValues?.get(1)?.let(::normalized)
+        val explicitPrice = Regex(
+            """(?:CENA\s*/\s*MJ|CENA\s*ZA\s*(?:L|KG|KWH)|K[CČ]\s*/\s*(?:L|KG|KWH))\s*[:=]?\s*($decimalNumber)""",
+            RegexOption.IGNORE_CASE).find(itemText)?.groupValues?.get(1)?.let(::normalized)
+        val price = priceAfterMultiply ?: explicitPrice
+        // Separate invoice amount from payment confirmation and excise-tax rates.
+        val totalLabels = lines.mapIndexedNotNull { index, line ->
+            if (Regex("""(?:CELKEM\s*K\s*[ÚU]HRAD[ĚE]?|K\s*[ÚU]HRAD[ĚE]?|^CELKEM\s*:?)""",
+                    RegexOption.IGNORE_CASE).containsMatchIn(line)) index else null
         }
-        val receiptTotals = receiptTotalLines.mapNotNull { line ->
-            Regex("""(\d{1,7}[.,]\d{2})\s*(?:K[CČ]|CZK)?\s*$""",
-                RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1)?.let(::normalized)
+        val totals = totalLabels.mapNotNull { index ->
+            val fragment = lines.drop(index).take(3).joinToString(" ")
+            Regex("""($decimalNumber)\s*(?:K[CČ]|CZK)?\b""",
+                RegexOption.IGNORE_CASE).find(fragment)?.groupValues?.get(1)?.let(::normalized)
         }.distinct()
-        val total = receiptTotals.singleOrNull()
-        val selectedRow = itemRows.firstOrNull { (quantityAndUnit, price, rowTotal) ->
-            val itemTotal = rowTotal ?: total
-            itemTotal != null && (quantityAndUnit.first.multiply(price) - itemTotal).abs() <= BigDecimal("0.20")
-        } ?: itemRows.singleOrNull()
-        val quantity = selectedRow?.first?.first
-        val unitPrice = selectedRow?.second
-        val itemTotal = selectedRow?.third
-        val bestTotal = total ?: itemTotal
-        // Only use isolated quantity/price candidates when they cannot be confused
-        // with unrelated receipt numbers and the combined item row is missing.
-        val fallbackQuantity = if (selectedRow == null) {
-            lines.flatMap { line ->
-                Regex("""(\d{1,5}[.,]\d{1,3})\s*(kWh|kg|l)\b""",
-                    RegexOption.IGNORE_CASE).findAll(line)
-                    .mapNotNull { normalized(it.groupValues[1]) }.toList()
-            }.distinct().singleOrNull()
-        } else null
+        val printedTotal = totals.singleOrNull()
+        val rowTotal = Regex("""=\s*($decimalNumber)""").find(itemText)
+            ?.groupValues?.get(1)?.let(::normalized)
+        // Use arithmetic to reject OCR false positives, not to substitute receipt prices.
+        val validated = qty != null && price != null && (printedTotal ?: rowTotal)?.let {
+            (qty.multiply(price) - it).abs() <= BigDecimal("0.25")
+        } == true
+        val finalQuantity = if (validated || quantityCandidates.size == 1) qty else null
+        val finalPrice = if (validated || priceAfterMultiply != null) price else null
+        val finalTotal = printedTotal ?: rowTotal
         val station = lines.take(4).firstOrNull {
             Regex("""(SHELL|OMV|ORLEN|BENZINA|TOMEGAS|MOL|EUROOIL|TANK\s*ONO|ČERPAC[IÍ]\s*STANICE|IONITY|TESLA|PREPOINT|ČEZ)""",
                 RegexOption.IGNORE_CASE).containsMatchIn(it)
@@ -117,9 +120,9 @@ object ReceiptParser {
         val duration = Regex("""(?:DOBA\s*NAB[IÍ]JEN[IÍ]|DURATION)\s*:?\s*(\d{1,3})\s*MIN""",
             RegexOption.IGNORE_CASE).find(joined)?.groupValues?.get(1)
         // Prefer explicit total and never invent values when OCR is ambiguous.
-        return ReceiptValues(date, time, (quantity ?: fallbackQuantity)?.stripTrailingZeros()?.toPlainString(),
-            unitPrice?.stripTrailingZeros()?.toPlainString(),
-            bestTotal?.setScale(2, RoundingMode.HALF_UP)?.toPlainString(), grade, type,
+        return ReceiptValues(date, time, finalQuantity?.stripTrailingZeros()?.toPlainString(),
+            finalPrice?.stripTrailingZeros()?.toPlainString(),
+            finalTotal?.setScale(2, RoundingMode.HALF_UP)?.toPlainString(), grade, type,
             station, payment, duration)
     }
 }
