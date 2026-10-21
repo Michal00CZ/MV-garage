@@ -76,6 +76,25 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         for ((id, path) in auth.downloadMissingReceipts(current)) vm.attachFuelReceipt(id, path)
     }
 
+    suspend fun reconcileService(account: String) {
+        val vehicles = vm.syncSnapshot().filter { it.syncAccount == account && it.serverId != null }
+        val byLocalId = vehicles.associate { it.id to requireNotNull(it.serverId) }
+        val byServerId = vehicles.associate { requireNotNull(it.serverId) to it.id }
+        val active = vehicles.filter { it.canInteract }.map { it.id }.toSet()
+        val catalog = vm.serviceCustomSnapshot(account)
+        val remoteCustom = auth.syncServiceCatalog(account, catalog)
+        vm.acceptServiceCustom(account, remoteCustom)
+        auth.uploadServices(vm.serviceSnapshot().filter {
+            it.event.vehicleId in active && (it.event.ownerAccount.isBlank() || it.event.ownerAccount == account)
+        }, byLocalId)
+        val downloaded = auth.downloadServices(account).mapNotNull { record ->
+            byServerId[record.event.vehicleId]?.let { localId ->
+                record.copy(event=record.event.copy(vehicleId=localId))
+            }
+        }
+        vm.acceptServiceRemote(downloaded, active)
+    }
+
     LaunchedEffect(auth.user?.email) {
         val account = auth.user?.email
         vm.setVisibleAccount(account)
@@ -95,10 +114,12 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     vm.acceptRemote(account, auth.listRemoteVehicles())
                     reconcileEnergy(account)
                     reconcileFuel(account)
+                    try { reconcileService(account) } catch (_: Exception) { /* Keep local services until API is deployed. */ }
                 }
                 pending.isEmpty() -> {
                     vm.acceptRemote(account, remote)
                     reconcileFuel(account)
+                    try { reconcileService(account) } catch (_: Exception) { }
                 }
                 else -> mergeChoices = remote
             }
@@ -114,7 +135,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         val account = auth.user?.email
         if (account != null && !syncing && mergeChoices == null) {
             scope.launch {
-                try { reconcileEnergy(account); reconcileFuel(account) }
+                try { reconcileEnergy(account); reconcileFuel(account); reconcileService(account) }
                 catch (_: Exception) {
                     // Offline is expected: local entries are never discarded.
                     // The next resume/login or successful entry save retries.
@@ -183,6 +204,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                             vm.acceptRemote(account ?: return@launch, auth.listRemoteVehicles())
                             reconcileEnergy(account)
                             reconcileFuel(account)
+                            try { reconcileService(account) } catch (_: Exception) { }
                         } catch (e: Exception) {
                             syncError = e.message ?: "Synchronizace se nezdařila."
                         }
@@ -281,7 +303,15 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
                 ) { entry ->
                     ServiceEntryPage(vm, entry.arguments?.getString("id").orEmpty(),
-                        onBack = { nav.popBackStack() })
+                        onBack = { nav.popBackStack() },
+                        onSaved = {
+                            val account = auth.user?.email
+                            if (account != null) scope.launch {
+                                try { reconcileService(account) } catch (_: Exception) {
+                                    // Safely retained locally for next synchronization.
+                                }
+                            }
+                        })
                 }
                 composable(
                     "fuel/{id}?energy={energy}",
