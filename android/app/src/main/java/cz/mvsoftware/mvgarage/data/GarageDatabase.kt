@@ -5,13 +5,21 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [VehicleEntity::class, FuelEntry::class, ServiceEvent::class, ServiceAction::class, ServicePart::class, ServiceCustomAction::class], version = 6, exportSchema = false)
+@Database(entities = [VehicleEntity::class, FuelEntry::class, ServiceEvent::class, ServiceAction::class, ServicePart::class, ServiceCustomAction::class, ExpenseEntry::class], version = 7, exportSchema = false)
 abstract class GarageDatabase : RoomDatabase() {
     abstract fun vehicleDao(): VehicleDao
     abstract fun fuelDao(): FuelDao
     abstract fun serviceDao(): ServiceDao
+    abstract fun expenseDao(): ExpenseDao
 
     companion object {
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS expense_entries (id TEXT NOT NULL PRIMARY KEY, vehicleId TEXT NOT NULL, occurredAt INTEGER NOT NULL, odometerKm INTEGER, category TEXT NOT NULL, amountCents INTEGER NOT NULL, place TEXT NOT NULL, driver TEXT NOT NULL, note TEXT NOT NULL, FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expense_entries_vehicleId ON expense_entries(vehicleId)")
+            }
+        }
+
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS service_events (id TEXT NOT NULL PRIMARY KEY, vehicleId TEXT NOT NULL, performedAt INTEGER NOT NULL, odometerKm INTEGER NOT NULL, place TEXT NOT NULL, note TEXT NOT NULL, ownerAccount TEXT NOT NULL, FOREIGN KEY(vehicleId) REFERENCES vehicles(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
