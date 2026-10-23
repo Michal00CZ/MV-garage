@@ -8,8 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
@@ -502,8 +500,7 @@ private fun ActiveVehicleBar(
             if (onFilter != null) {
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onFilter) {
-                    Icon(androidx.compose.material.icons.Icons.Default.FilterList,
-                        contentDescription = "Filtrovat záznamy", tint = red)
+                    Text("☷", color = red, fontSize = 25.sp)
                 }
             }
 
