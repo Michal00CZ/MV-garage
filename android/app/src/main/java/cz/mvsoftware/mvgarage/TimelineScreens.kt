@@ -1,6 +1,8 @@
 package cz.mvsoftware.mvgarage
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -116,7 +118,7 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
             onDismissRequest=onDismiss,
             title={Text("Filtrovat záznamy")},
             text={
-                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text("Typ záznamu")
                     listOf("Tankování","Nabíjení","Servis","Výdaj").forEach { type ->
                         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
@@ -138,13 +140,13 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
                 }
             },
             confirmButton={
-                TextButton(onClick={onDismiss.also { } .let { { onFilter(draft); onDismiss() } }}) {
+                TextButton(onClick={ onFilter(draft); onDismiss() }) {
                     Text("Použít")
                 }
             },
             dismissButton={
                 TextButton(onClick={onDismiss}){Text("Zrušit")}
-                TextButton(onClick={onDismiss.let { { onFilter(RecordFilter()); onDismiss() } }}){Text("Vymazat")}
+                TextButton(onClick={ onFilter(RecordFilter()); onDismiss() }){Text("Vymazat")}
             }
         )
     }
