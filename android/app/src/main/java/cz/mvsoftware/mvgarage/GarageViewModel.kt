@@ -7,6 +7,7 @@ import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
 import cz.mvsoftware.mvgarage.data.ExpenseDao
 import cz.mvsoftware.mvgarage.data.ExpenseEntry
+import cz.mvsoftware.mvgarage.data.ExpenseLine
 import cz.mvsoftware.mvgarage.data.FuelEntry
 import cz.mvsoftware.mvgarage.data.FuelDetails
 import cz.mvsoftware.mvgarage.data.ServiceRepository
@@ -46,20 +47,32 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
         }
     }
-    fun observeExpenses(vehicleId: String) = expense.observe(vehicleId)
-    fun addExpense(vehicleId:String, date:LocalDate, time:LocalTime, km:Long?,
-        category:String, amountCents:Long, place:String, driver:String, note:String,
-        onResult:(Boolean)->Unit) {
+    fun observeExpenses(vehicleId: String) = expense.observeWithLines(vehicleId)
+    fun addExpense(vehicleId: String, date: LocalDate, time: LocalTime, km: Long?,
+        lines: List<Pair<String, Long>>, place: String, driver: String, note: String,
+        onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             val allowed = repository.snapshot().any { it.id == vehicleId && it.canInteract }
-            if (!allowed || category.isBlank() || amountCents < 0 || km != null && km < 0) {
+            val valid = lines.isNotEmpty() && lines.all {
+                it.first.isNotBlank() && it.second >= 0
+            }
+            val total = runCatching {
+                lines.fold(0L) { sum, line -> Math.addExact(sum, line.second) }
+            }.getOrNull()
+            if (!allowed || !valid || total == null || km != null && km < 0) {
                 onResult(false)
             } else {
                 val occurredAt = date.atTime(time).atZone(java.time.ZoneId.systemDefault())
                     .toInstant().toEpochMilli()
-                expense.insert(ExpenseEntry(vehicleId=vehicleId, occurredAt=occurredAt,
-                    odometerKm=km, category=category, amountCents=amountCents,
-                    place=place.trim(), driver=driver.trim(), note=note.trim()))
+                val entry = ExpenseEntry(
+                    vehicleId = vehicleId, occurredAt = occurredAt, odometerKm = km,
+                    category = lines.joinToString(", ") { it.first },
+                    amountCents = total, place = place.trim(), driver = driver.trim(), note = note.trim()
+                )
+                expense.insertGrouped(entry, lines.mapIndexed { index, line ->
+                    ExpenseLine(expenseId = entry.id, category = line.first,
+                        amountCents = line.second, position = index)
+                })
                 onResult(true)
             }
         }
