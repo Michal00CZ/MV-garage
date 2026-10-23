@@ -56,10 +56,19 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
             record.actions.mapNotNull { it.action.finalPriceCents }.takeIf { it.isNotEmpty() }?.sum(),
             record.event.place,"")
     }
-    val expenseRecords=expenses.map { e ->
-        TimelineEntry(e.id,e.occurredAt,"Výdaj",e.category,
-            listOfNotNull(e.odometerKm?.let{"$it km"},e.note.takeIf{it.isNotBlank()})
-                .joinToString(" · "),e.amountCents,e.place,e.driver)
+    val expenseRecords = expenses.map { record ->
+        val e = record.entry
+        val kinds = record.lines.sortedBy { it.position }
+        TimelineEntry(e.id, e.occurredAt, "Výdaj",
+            if (kinds.isEmpty()) e.category else kinds.joinToString(" + ") { it.category },
+            listOfNotNull(
+                e.odometerKm?.let { "$it km" },
+                kinds.takeIf { it.isNotEmpty() }?.joinToString(" · ") {
+                    it.category + ": " + formatPrice(it.amountCents)
+                },
+                e.note.takeIf { it.isNotBlank() }
+            ).joinToString(" · "),
+            e.amountCents, e.place, e.driver)
     }
     val all=(fuelRecords+serviceRecords+expenseRecords).sortedWith(
         compareByDescending<TimelineEntry>{it.timestamp}.thenByDescending{it.id})
