@@ -101,25 +101,42 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                         }
                     }
                     action.parts.forEach { part ->
-                        Row(Modifier.fillMaxWidth(),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            OutlinedTextField(part.name, { part.name = it },
-                                placeholder = { Text("Název") }, singleLine = true,
-                                modifier = Modifier.weight(1.7f))
-                            OutlinedTextField(part.quantity, { part.quantity = it },
-                                placeholder = { Text("Množ.") }, singleLine = true,
-                                modifier = Modifier.weight(0.85f))
-                            OutlinedTextField(part.price, { part.price = it; action.refresh() },
-                                placeholder = { Text("Kč") }, singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(0.95f))
-                            IconButton(onClick = {
-                                action.parts.remove(part)
-                                action.refresh()
-                            }, modifier = Modifier.size(28.dp)) {
-                                Text("−", color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(Modifier.fillMaxWidth(),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedTextField(part.name, { part.name = it },
+                                        placeholder = { Text("Název dílu nebo práce") },
+                                        singleLine = true, textStyle = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f))
+                                    IconButton(onClick = {
+                                        action.parts.remove(part)
+                                        action.refresh()
+                                    }, modifier = Modifier.size(30.dp)) {
+                                        Text("−", color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.titleLarge)
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(part.quantity, { part.quantity = it },
+                                        placeholder = { Text("Např. 5 l, 1 ks") },
+                                        label = { Text("Množství") },
+                                        singleLine = true, textStyle = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f))
+                                    OutlinedTextField(part.price, { part.price = it; action.refresh() },
+                                        label = { Text("Cena položky (Kč)") },
+                                        singleLine = true, textStyle = MaterialTheme.typography.bodySmall,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
