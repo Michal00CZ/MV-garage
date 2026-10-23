@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         val db = Room.databaseBuilder(applicationContext, GarageDatabase::class.java, "mvgarage.db")
-            .addMigrations(GarageDatabase.MIGRATION_1_2, GarageDatabase.MIGRATION_2_3, GarageDatabase.MIGRATION_3_4, GarageDatabase.MIGRATION_4_5, GarageDatabase.MIGRATION_5_6, GarageDatabase.MIGRATION_6_7).build()
+            .addMigrations(GarageDatabase.MIGRATION_1_2, GarageDatabase.MIGRATION_2_3, GarageDatabase.MIGRATION_3_4, GarageDatabase.MIGRATION_4_5, GarageDatabase.MIGRATION_5_6, GarageDatabase.MIGRATION_6_7, GarageDatabase.MIGRATION_7_8).build()
         val factory = GarageViewModelFactory(VehicleRepository(db.vehicleDao()), FuelRepository(db.fuelDao(), db.vehicleDao()), cz.mvsoftware.mvgarage.data.ServiceRepository(db, db.serviceDao(), db.vehicleDao()), db.expenseDao())
         val auth = AuthClient(applicationContext)
         setContent {
