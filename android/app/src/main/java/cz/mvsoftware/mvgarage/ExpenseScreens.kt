@@ -43,7 +43,7 @@ fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit)
         }.getOrNull()
     }
     val total = runCatching {
-        parsed.filterNotNull().fold(0L, Math::addExact)
+        parsed.filterNotNull().fold(0L) { sum, amount -> Math.addExact(sum, amount) }
     }.getOrNull()
 
     Column(
