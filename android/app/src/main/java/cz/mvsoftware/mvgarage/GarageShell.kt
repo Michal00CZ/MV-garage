@@ -8,6 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
@@ -233,6 +235,8 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         selectedVehicleId = selectedVehicle?.id
     }
     var actionsOpen by remember { mutableStateOf(false) }
+    var recordFilter by remember { mutableStateOf(RecordFilter()) }
+    var filtersOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = actionsOpen) { actionsOpen = false }
 
     fun openTab(destination: String) {
@@ -249,12 +253,13 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             if (!route.startsWith("vehicle/")) {
                 ActiveVehicleBar(
                     vehicles = vehicles,
-                    selectedId = if ((route.startsWith("fuel/") || route.startsWith("service/"))) {
+                    selectedId = if ((route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/"))) {
                         backStack?.arguments?.getString("id")
                     } else selectedVehicle?.id,
-                    selectorEnabled = !(route.startsWith("fuel/") || route.startsWith("service/")),
+                    selectorEnabled = !(route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/")),
                     onSelect = { selectedVehicleId = it },
-                    onGarage = { openTab("garage") }
+                    onGarage = { openTab("garage") },
+                    onFilter = if (route == "records") ({ filtersOpen = true }) else null
                 )
             }
         },
@@ -263,7 +268,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 selected = when {
                     route.startsWith("vehicle/") -> "garage"
                     route == "profile" -> "more"
-                    route.startsWith("fuel/") -> "records"
+                    route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") -> "records"
                     else -> route
                 },
                 onTab = ::openTab,
@@ -285,7 +290,8 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     GarageScreen(vm, onOpen = { nav.navigate("vehicle/$it") })
                 }
                 composable("records") {
-                    RecordsPage(vm, selectedVehicle?.id, selectedVehicle?.name)
+                    RecordsTimeline(vm, selectedVehicle?.id, selectedVehicle?.name,
+                        recordFilter, filtersOpen, { recordFilter = it }, { filtersOpen = false })
                 }
                 composable("more") { MorePage(auth, onProfile = { nav.navigate("profile") }) }
                 composable("profile") { AccountProfilePage(vm, auth, onBack = { nav.popBackStack() }, onAuth = { nav.navigate("auth") }) }
@@ -297,6 +303,13 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     VehicleDetailScreen(vm, entry.arguments?.getString("id").orEmpty()) {
                         nav.popBackStack()
                     }
+                }
+                composable(
+                    "expense/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType })
+                ) { entry ->
+                    ExpenseEntryPage(vm, entry.arguments?.getString("id").orEmpty(),
+                        onBack = { nav.popBackStack() })
                 }
                 composable(
                     "service/{id}",
@@ -389,6 +402,14 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                         shape = RoundedCornerShape(14.dp)) {
                         Text("🔧  Servis")
                     }
+                    Button(enabled = selectedVehicle?.canInteract == true,
+                        onClick = {
+                            actionsOpen = false
+                            selectedVehicle?.let { nav.navigate("expense/${it.id}") }
+                        }, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)) {
+                        Text("💳  Výdaj")
+                    }
                     if (selectedVehicle == null) {
                         Text("Nejdřív přidej vozidlo v Mojí garáži.",
                             color = Color(0xFFAAAAAA), fontSize = 12.sp)
@@ -407,7 +428,8 @@ private fun ActiveVehicleBar(
     selectedId: String?,
     selectorEnabled: Boolean,
     onSelect: (String) -> Unit,
-    onGarage: () -> Unit
+    onGarage: () -> Unit,
+    onFilter: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(selectorEnabled) { if (!selectorEnabled) expanded = false }
@@ -477,6 +499,14 @@ private fun ActiveVehicleBar(
             ) {
                 Text("Garáž", color = red, fontSize = 13.sp)
             }
+            if (onFilter != null) {
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onFilter) {
+                    Icon(androidx.compose.material.icons.Icons.Default.FilterList,
+                        contentDescription = "Filtrovat záznamy", tint = red)
+                }
+            }
+
         }
     }
 }
