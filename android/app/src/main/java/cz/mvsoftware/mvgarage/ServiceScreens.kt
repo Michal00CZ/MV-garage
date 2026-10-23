@@ -11,11 +11,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.mvsoftware.mvgarage.data.*
+import java.text.Normalizer
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+
+private fun searchKey(text: String): String = Normalizer.normalize(
+    text.lowercase(), Normalizer.Form.NFD
+).replace(Regex("\\p{M}+"), "")
 
 private fun cents(raw: String): Long? {
     if (raw.isBlank()) return null
@@ -182,7 +187,7 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                         }) { Text("+ Vytvořit vlastní úkon") }
                         HorizontalDivider()
                         val results = catalog.filter {
-                            it.contains(search.trim(), ignoreCase = true)
+                            searchKey(it).contains(searchKey(search.trim()))
                         }
                         Column(
                             Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
