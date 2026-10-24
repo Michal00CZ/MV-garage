@@ -23,6 +23,7 @@ private val incomeKinds = listOf(
 @Composable
 fun IncomeEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) {
     val vehicle by vm.observeVehicle(vehicleId).collectAsStateWithLifecycle(initialValue = null)
+    val custom by vm.customRecordCategories("INCOME").collectAsStateWithLifecycle(initialValue = emptyList())
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
     var time by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
     var km by remember { mutableStateOf("") }
@@ -65,20 +66,18 @@ fun IncomeEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) 
             }
         }
         if (picker) {
-            AlertDialog(
-                onDismissRequest = { picker = false },
-                title = { Text("Vybrat druh příjmu") },
-                text = {
-                    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                        incomeKinds.forEach { kind ->
-                            TextButton(onClick = { category = kind; picker = false },
-                                modifier = Modifier.fillMaxWidth()) {
-                                Text(kind, modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
+            RecordCategoryPicker(
+                kindLabel = "příjmu",
+                standard = incomeKinds,
+                custom = custom.map { it.name },
+                onChoose = { selected ->
+                    category = selected
+                    picker = false
                 },
-                confirmButton = { TextButton(onClick = { picker = false }) { Text("Zavřít") } }
+                onCreate = { name, callback ->
+                    vm.addCustomRecordCategory("INCOME", name, callback)
+                },
+                onDismiss = { picker = false }
             )
         }
         HorizontalDivider()
