@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
+import cz.mvsoftware.mvgarage.data.RecordCategoryDao
+import cz.mvsoftware.mvgarage.data.RecordCustomCategory
 import cz.mvsoftware.mvgarage.data.IncomeDao
 import cz.mvsoftware.mvgarage.data.IncomeEntry
 import cz.mvsoftware.mvgarage.data.ExpenseDao
@@ -24,7 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao) : ViewModel() {
+class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao) : ViewModel() {
     private val activeAccount = MutableStateFlow<String?>(null)
     val vehicles = combine(repository.vehicles, activeAccount) { all, account ->
         all.filter { it.syncAccount == null || (account != null && it.syncAccount == account) }
@@ -47,6 +49,22 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
+        }
+    }
+    fun customRecordCategories(kind: String) = categories.observe(kind)
+    fun addCustomRecordCategory(kind: String, name: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val clean = name.trim()
+            if (kind !in setOf("EXPENSE", "INCOME") || clean.isBlank() || clean.length > 100) {
+                onResult(false)
+                return@launch
+            }
+            try {
+                val id = categories.insert(RecordCustomCategory(kind = kind, name = clean))
+                onResult(id != -1L)
+            } catch (_: Exception) {
+                onResult(false)
+            }
         }
     }
     fun observeIncomes(vehicleId: String) = income.observe(vehicleId)
@@ -153,8 +171,8 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     }
 }
 
-class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao) : ViewModelProvider.Factory {
+class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        GarageViewModel(repository, fuel, service, expense, income) as T
+        GarageViewModel(repository, fuel, service, expense, income, categories) as T
 }
