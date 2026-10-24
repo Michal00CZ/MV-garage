@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class RecordFilter(
-    val types: Set<String> = setOf("Tankování","Nabíjení","Servis","Výdaj"),
+    val types: Set<String> = setOf("Tankování","Nabíjení","Servis","Výdaj","Příjem"),
     val dateFrom: String = "",
     val dateTo: String = "",
     val driver: String = "",
@@ -56,6 +56,14 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
             record.actions.mapNotNull { it.action.finalPriceCents }.takeIf { it.isNotEmpty() }?.sum(),
             record.event.place,"")
     }
+    val incomes by remember(vehicleId) { vm.observeIncomes(vehicleId) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val incomeRecords = incomes.map { income ->
+        TimelineEntry(income.id, income.occurredAt, "Příjem", income.category,
+            listOfNotNull(income.odometerKm?.let { "$it km" },
+                income.note.takeIf { it.isNotBlank() }).joinToString(" · "),
+            income.amountCents, income.source, "")
+    }
     val expenseRecords = expenses.map { record ->
         val e = record.entry
         val kinds = record.lines.sortedBy { it.position }
@@ -70,7 +78,7 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
             ).joinToString(" · "),
             e.amountCents, e.place, e.driver)
     }
-    val all=(fuelRecords+serviceRecords+expenseRecords).sortedWith(
+    val all=(fuelRecords+serviceRecords+expenseRecords+incomeRecords).sortedWith(
         compareByDescending<TimelineEntry>{it.timestamp}.thenByDescending{it.id})
     val from=runCatching { LocalDate.parse(filter.dateFrom) }.getOrNull()
     val to=runCatching { LocalDate.parse(filter.dateTo) }.getOrNull()
@@ -113,7 +121,10 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
                                 style=MaterialTheme.typography.bodySmall)
                             if(e.driver.isNotBlank()) Text("Řidič: ${e.driver}",
                                 style=MaterialTheme.typography.bodySmall)
-                            Text(formatPrice(e.amount),style=MaterialTheme.typography.titleSmall)
+                            Text((if (e.kind == "Příjem") "+ " else "") + formatPrice(e.amount),
+                                style=MaterialTheme.typography.titleSmall,
+                                color=if (e.kind == "Příjem") MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -129,7 +140,7 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
             text={
                 Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Text("Typ záznamu")
-                    listOf("Tankování","Nabíjení","Servis","Výdaj").forEach { type ->
+                    listOf("Tankování","Nabíjení","Servis","Výdaj","Příjem").forEach { type ->
                         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                             Checkbox(checked=type in draft.types,onCheckedChange={checked->
                                 draft=draft.copy(types=if(checked) draft.types+type else draft.types-type)
@@ -144,7 +155,7 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
                     OutlinedTextField(draft.driver,{draft=draft.copy(driver=it)},
                         label={Text("Řidič")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(draft.place,{draft=draft.copy(place=it)},
-                        label={Text("Místo / čerpací stanice / servis")},
+                        label={Text("Místo / poskytovatel / zdroj příjmu")},
                         singleLine=true,modifier=Modifier.fillMaxWidth())
                 }
             },
