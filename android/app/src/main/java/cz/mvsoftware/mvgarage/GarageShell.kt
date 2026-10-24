@@ -251,7 +251,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             if (!route.startsWith("vehicle/")) {
                 ActiveVehicleBar(
                     vehicles = vehicles,
-                    selectedId = if ((route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/"))) {
+                    selectedId = if ((route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/"))) {
                         backStack?.arguments?.getString("id")
                     } else selectedVehicle?.id,
                     selectorEnabled = !(route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/")),
@@ -301,6 +301,13 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     VehicleDetailScreen(vm, entry.arguments?.getString("id").orEmpty()) {
                         nav.popBackStack()
                     }
+                }
+                composable(
+                    "income/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType })
+                ) { entry ->
+                    IncomeEntryPage(vm, entry.arguments?.getString("id").orEmpty(),
+                        onBack = { nav.popBackStack() })
                 }
                 composable(
                     "expense/{id}",
@@ -407,6 +414,14 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                         }, modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)) {
                         Text("💳  Výdaj")
+                    }
+                    Button(enabled = selectedVehicle?.canInteract == true,
+                        onClick = {
+                            actionsOpen = false
+                            selectedVehicle?.let { nav.navigate("income/${it.id}") }
+                        }, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)) {
+                        Text("💰  Příjem")
                     }
                     if (selectedVehicle == null) {
                         Text("Nejdřív přidej vozidlo v Mojí garáži.",
