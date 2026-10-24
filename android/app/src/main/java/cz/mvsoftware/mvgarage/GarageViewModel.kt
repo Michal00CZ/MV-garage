@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
+import cz.mvsoftware.mvgarage.data.IncomeDao
+import cz.mvsoftware.mvgarage.data.IncomeEntry
 import cz.mvsoftware.mvgarage.data.ExpenseDao
 import cz.mvsoftware.mvgarage.data.ExpenseEntry
 import cz.mvsoftware.mvgarage.data.ExpenseLine
@@ -22,7 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao) : ViewModel() {
+class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao) : ViewModel() {
     private val activeAccount = MutableStateFlow<String?>(null)
     val vehicles = combine(repository.vehicles, activeAccount) { all, account ->
         all.filter { it.syncAccount == null || (account != null && it.syncAccount == account) }
@@ -45,6 +47,35 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
+        }
+    }
+    fun observeIncomes(vehicleId: String) = income.observe(vehicleId)
+    fun addIncome(
+        vehicleId: String, date: LocalDate, time: LocalTime, km: Long?,
+        category: String, amountCents: Long, source: String, note: String,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val allowed = repository.snapshot().any {
+                    it.id == vehicleId && it.canInteract
+                }
+                if (!allowed || category.isBlank() || amountCents <= 0L ||
+                    (km != null && km < 0)) {
+                    onResult(false)
+                } else {
+                    income.insert(IncomeEntry(
+                        vehicleId = vehicleId,
+                        occurredAt = date.atTime(time).atZone(java.time.ZoneId.systemDefault())
+                            .toInstant().toEpochMilli(),
+                        odometerKm = km, category = category,
+                        amountCents = amountCents, source = source.trim(), note = note.trim()
+                    ))
+                    onResult(true)
+                }
+            } catch (_: Exception) {
+                onResult(false)
+            }
         }
     }
     fun observeExpenses(vehicleId: String) = expense.observeWithLines(vehicleId)
@@ -122,8 +153,8 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     }
 }
 
-class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao) : ViewModelProvider.Factory {
+class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        GarageViewModel(repository, fuel, service, expense) as T
+        GarageViewModel(repository, fuel, service, expense, income) as T
 }
