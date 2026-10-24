@@ -1,6 +1,11 @@
 package cz.mvsoftware.mvgarage
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,14 +61,37 @@ fun IncomeEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) 
             modifier = Modifier.fillMaxWidth())
         Text("Druh příjmu", style = MaterialTheme.typography.titleLarge)
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { picker = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(category)
-                }
-                OutlinedTextField(amount, { amount = it }, label = { Text("Částka (Kč)") },
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("1. $category", style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f))
+                val colors = MaterialTheme.colorScheme
+                BasicTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.width(94.dp).height(38.dp)
+                        .background(colors.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                        .padding(horizontal = 8.dp),
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                            if (amount.isEmpty()) Text("Cena Kč",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant)
+                            inner()
+                        }
+                    }
+                )
             }
+        }
+        Button(onClick = { picker = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("+ Vybrat druh příjmu")
         }
         if (picker) {
             RecordCategoryPicker(
