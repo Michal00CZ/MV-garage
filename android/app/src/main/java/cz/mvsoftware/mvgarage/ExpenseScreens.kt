@@ -54,6 +54,7 @@ private fun CompactExpensePrice(value: String, onValueChange: (String) -> Unit) 
 @Composable
 fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) {
     val vehicle by vm.observeVehicle(vehicleId).collectAsStateWithLifecycle(initialValue = null)
+    val custom by vm.customRecordCategories("EXPENSE").collectAsStateWithLifecycle(initialValue = emptyList())
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
     var time by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
     var km by remember { mutableStateOf("") }
@@ -121,28 +122,18 @@ fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit)
             Text("+ Přidat druh výdaje")
         }
         if (picker) {
-            AlertDialog(
-                onDismissRequest = { picker = false },
-                title = { Text("Vybrat druh výdaje") },
-                text = {
-                    Column(
-                        Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        expenseKinds.forEach { kind ->
-                            TextButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    lines.add(DraftExpense(kind))
-                                    picker = false
-                                }
-                            ) { Text(kind, modifier = Modifier.fillMaxWidth()) }
-                        }
-                    }
+            RecordCategoryPicker(
+                kindLabel = "výdaje",
+                standard = expenseKinds,
+                custom = custom.map { it.name },
+                onChoose = { selected ->
+                    lines.add(DraftExpense(selected))
+                    picker = false
                 },
-                confirmButton = {
-                    TextButton(onClick = { picker = false }) { Text("Zavřít") }
-                }
+                onCreate = { name, callback ->
+                    vm.addCustomRecordCategory("EXPENSE", name, callback)
+                },
+                onDismiss = { picker = false }
             )
         }
         HorizontalDivider()
