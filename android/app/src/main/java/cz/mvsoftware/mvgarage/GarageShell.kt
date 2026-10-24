@@ -254,7 +254,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     selectedId = if ((route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/"))) {
                         backStack?.arguments?.getString("id")
                     } else selectedVehicle?.id,
-                    selectorEnabled = !(route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/")),
+                    selectorEnabled = !(route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/")),
                     onSelect = { selectedVehicleId = it },
                     onGarage = { openTab("garage") },
                     onFilter = if (route == "records") ({ filtersOpen = true }) else null
@@ -266,7 +266,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 selected = when {
                     route.startsWith("vehicle/") -> "garage"
                     route == "profile" -> "more"
-                    route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") -> "records"
+                    route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/") -> "records"
                     else -> route
                 },
                 onTab = ::openTab,
