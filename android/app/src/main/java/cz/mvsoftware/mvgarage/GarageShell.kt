@@ -77,6 +77,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     }
 
     suspend fun reconcileService(account: String) {
+        vm.claimGuestServiceActions(account)
         val vehicles = vm.syncSnapshot().filter { it.syncAccount == account && it.serverId != null }
         val byLocalId = vehicles.associate { it.id to requireNotNull(it.serverId) }
         val byServerId = vehicles.associate { requireNotNull(it.serverId) to it.id }
@@ -97,6 +98,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
 
     LaunchedEffect(auth.user?.email) {
         val account = auth.user?.email
+        if (account != null) vm.claimGuestServiceActions(account)
         vm.setVisibleAccount(account)
         if (account == null) return@LaunchedEffect
         syncing = true

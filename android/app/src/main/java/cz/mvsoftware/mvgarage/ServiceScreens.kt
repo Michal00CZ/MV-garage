@@ -242,7 +242,7 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                 if (name.isNotEmpty()) {
                     vm.addCustomServiceAction(name) { ok ->
                         if (ok) { actions.add(DraftAction(name)); addingCustom = false; newName = "" }
-                        else error = "Vlastní úkon se nepodařilo uložit (vyžaduje přihlášení)."
+                        else error = "Vlastní úkon se nepodařilo uložit. Zkontroluj název a zkus to znovu."
                     }
                 }
             }) { Text("Uložit vlastní úkon") }

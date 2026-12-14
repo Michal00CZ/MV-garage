@@ -80,6 +80,10 @@ interface ServiceDao {
     suspend fun insertParts(parts: List<ServicePart>)
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCustom(action: ServiceCustomAction)
+    @Query("DELETE FROM service_catalog_custom WHERE ownerAccount = '' AND name IN (SELECT name FROM service_catalog_custom WHERE ownerAccount = :owner)")
+    suspend fun removeGuestDuplicates(owner: String)
+    @Query("UPDATE service_catalog_custom SET ownerAccount = :owner WHERE ownerAccount = ''")
+    suspend fun claimGuestActions(owner: String)
     @Query("SELECT * FROM service_catalog_custom WHERE ownerAccount=:owner ORDER BY name")
     fun custom(owner: String): Flow<List<ServiceCustomAction>>
     @Query("SELECT * FROM service_catalog_custom WHERE ownerAccount=:owner ORDER BY name")

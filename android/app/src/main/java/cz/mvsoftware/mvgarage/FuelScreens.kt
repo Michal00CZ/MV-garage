@@ -18,6 +18,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import cz.mvsoftware.mvgarage.data.FuelDetails
+import cz.mvsoftware.mvgarage.data.FuelSaveResult
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.IconButton
@@ -107,7 +108,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     var full by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
     val vehicle by remember(vehicleId) { vm.observeVehicle(vehicleId) }
         .collectAsStateWithLifecycle(initialValue = null)
     var chosen by remember(vehicleId, vehicle?.fuelType, initialEnergy) {
@@ -481,7 +482,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     }
     OutlinedTextField(note, { note = it }, label = { Text("Poznámka") },
         modifier = Modifier.fillMaxWidth())
-    if (error) Text("Uložení se nezdařilo.", color = MaterialTheme.colorScheme.error)
+    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     Button(enabled = valid && !saving, modifier = Modifier.fillMaxWidth(), onClick = {
         val d = dateValue ?: return@Button
         val t = timeValue ?: return@Button
@@ -489,10 +490,19 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         val l = ml ?: return@Button
         val p = cents ?: return@Button
         saving = true
-        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full && !electric && !skipLevels && levels.endInclusive >= 100f, note, { ok ->
+        error = ""
+        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full && !electric && !skipLevels && levels.endInclusive >= 100f, note, { result ->
             saving = false
-            error = !ok
-            if (ok) onSaved()
+            error = when (result) {
+                FuelSaveResult.Saved -> ""
+                FuelSaveResult.InvalidValues -> "Zkontroluj množství paliva, cenu a stav tachometru."
+                FuelSaveResult.VehicleUnavailable -> "Do tohoto vozidla nyní nelze přidávat záznamy."
+                is FuelSaveResult.BelowPrevious ->
+                    "Zadaný stav tachometru $k km je nižší než předchozí tankování (${result.previousKm} km)."
+                is FuelSaveResult.AboveNext ->
+                    "Zadaný stav tachometru $k km je vyšší než následující tankování (${result.nextKm} km)."
+            }
+            if (result == FuelSaveResult.Saved) onSaved()
         }, FuelDetails(energyType = chosen, fuelGrade = grade, premiumFuel = premium,
             fuelBrand = brand, isFree = free,
             levelBefore = if (!skipLevels) levels.start.toInt() else null,

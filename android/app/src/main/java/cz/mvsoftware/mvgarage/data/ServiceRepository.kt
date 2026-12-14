@@ -37,10 +37,22 @@ class ServiceRepository(
         }
     }
     fun custom(owner: String) = dao.custom(owner)
+
+    // Guest actions stay local until the first account signs in on this device.
+    // Reassign them transactionally to avoid leaking guest data across accounts.
+    suspend fun claimGuestCustom(owner: String) {
+        if (owner.isBlank()) return
+        db.withTransaction {
+            dao.removeGuestDuplicates(owner)
+            dao.claimGuestActions(owner)
+        }
+    }
+
     suspend fun saveCustom(owner: String, name: String): Boolean {
-        if (owner.isBlank() || name.isBlank() || name.length > 120) return false
-        if (name.trim() in STANDARD_SERVICE_ACTIONS) return true
-        dao.insertCustom(ServiceCustomAction(ownerAccount = owner, name = name.trim()))
+        val clean = name.trim()
+        if (clean.isBlank() || clean.length > 120) return false
+        if (clean in STANDARD_SERVICE_ACTIONS) return true
+        dao.insertCustom(ServiceCustomAction(ownerAccount = owner, name = clean))
         return true
     }
     suspend fun add(vehicleId: String, date: LocalDate, time: LocalTime, km: Long,

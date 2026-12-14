@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
+import cz.mvsoftware.mvgarage.data.FuelSaveResult
 import cz.mvsoftware.mvgarage.data.RecordCategoryDao
 import cz.mvsoftware.mvgarage.data.RecordCustomCategory
 import cz.mvsoftware.mvgarage.data.IncomeDao
@@ -46,7 +47,7 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     suspend fun attachFuelReceipt(id: String, path: String) = fuel.restoreReceipt(id, path)
     suspend fun acceptFuelRemote(entries: List<FuelEntry>) = fuel.acceptRemote(entries)
     fun addFuel(id: String, date: LocalDate, time: LocalTime, km: Long, milliLiters: Long,
-        cents: Long, full: Boolean, note: String, onResult: (Boolean) -> Unit, details: FuelDetails = FuelDetails()) {
+        cents: Long, full: Boolean, note: String, onResult: (FuelSaveResult) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
         }
@@ -137,6 +138,7 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         custom: List<cz.mvsoftware.mvgarage.data.ServiceCustomAction>
     ) = service.acceptCustom(account, custom)
     fun customServiceActions() = service.custom(activeAccount.value.orEmpty())
+    suspend fun claimGuestServiceActions(account: String) = service.claimGuestCustom(account)
     fun addCustomServiceAction(name: String, onResult: (Boolean) -> Unit) {
         viewModelScope.launch { onResult(service.saveCustom(activeAccount.value.orEmpty(), name)) }
     }
