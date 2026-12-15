@@ -178,6 +178,11 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 attempt("Zdroje energie") { reconcileEnergy(account) }
                 attempt("Tankování a účtenky") { reconcileFuel(account) }
                 attempt("Servis") { reconcileService(account) }
+                // Version/plan changes caused by an energy update (or a second
+                // device) must be reflected locally before the next edit.
+                attempt("Aktualizace stavu účtu") {
+                    vm.acceptRemote(account, auth.listRemoteVehicles())
+                }
                 if (errors.isNotEmpty()) {
                     syncError = "Některá data zatím nejsou synchronizovaná. " +
                         "Zůstávají bezpečně uložená v telefonu. " +
