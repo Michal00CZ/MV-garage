@@ -48,28 +48,33 @@ fun parseReminderForm(
         value.filterNot { it.isWhitespace() || it == '\u00A0' || it == '\u202F' }
             .toLongOrNull()
 
-    val km = if (kmInput.isBlank()) null else readKm(kmInput)
-        ?: return invalid("Tachometr musí být celé číslo v kilometrech (např. 10 500).")
+    val km = if (kmInput.isBlank()) null else {
+        readKm(kmInput) ?: return invalid("Tachometr musí být celé číslo v kilometrech (např. 10 500).")
+    }
     if (km != null && km < 0L) return invalid("Tachometr nesmí být záporný.")
     if (dueAt == null && km == null) {
         return invalid("Zadej datum nebo stav tachometru. Stačí vyplnit jedno z těchto polí.")
     }
 
-    val months = if (monthsInput.isBlank()) null else monthsInput.trim().toIntOrNull()
-        ?: return invalid("Opakování v měsících musí být celé číslo.")
+    val months = if (monthsInput.isBlank()) null else {
+        monthsInput.trim().toIntOrNull() ?: return invalid("Opakování v měsících musí být celé číslo.")
+    }
     if (months != null && months !in 1..240) {
         return invalid("Opakování v měsících musí být mezi 1 a 240.")
     }
-    val repeatKm = if (repeatKmInput.isBlank()) null else readKm(repeatKmInput)
-        ?: return invalid("Opakování po kilometrech musí být celé číslo.")
+    val repeatKm = if (repeatKmInput.isBlank()) null else {
+        readKm(repeatKmInput) ?: return invalid("Opakování po kilometrech musí být celé číslo.")
+    }
     if (repeatKm != null && repeatKm <= 0L) {
         return invalid("Opakování po kilometrech musí být kladné číslo.")
     }
-    val days = if (daysInput.isBlank()) 7 else daysInput.trim().toIntOrNull()
-        ?: return invalid("Počet dní předem musí být celé číslo.")
+    val days = if (daysInput.isBlank()) 7 else {
+        daysInput.trim().toIntOrNull() ?: return invalid("Počet dní předem musí být celé číslo.")
+    }
     if (days !in 0..365) return invalid("Počet dní předem musí být mezi 0 a 365.")
-    val kmBefore = if (kmBeforeInput.isBlank()) 500L else readKm(kmBeforeInput)
-        ?: return invalid("Počet km předem musí být celé číslo.")
+    val kmBefore = if (kmBeforeInput.isBlank()) 500L else {
+        readKm(kmBeforeInput) ?: return invalid("Počet km předem musí být celé číslo.")
+    }
     if (kmBefore < 0L) return invalid("Počet km předem nesmí být záporný.")
 
     return ReminderFormResult.Valid(
