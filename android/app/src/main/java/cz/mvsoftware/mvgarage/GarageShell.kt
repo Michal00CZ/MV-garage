@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalContext
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -119,6 +120,12 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         if (account != null) vm.claimGuestServiceActions(account)
         vm.setVisibleAccount(account)
         if (account == null) return@LaunchedEffect
+        val connectivity=context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network=connectivity.activeNetwork ?: return@LaunchedEffect
+        if (connectivity.getNetworkCapabilities(network)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) {
+            return@LaunchedEffect
+        }
         syncing = true
         try {
             val local = vm.syncSnapshot()
