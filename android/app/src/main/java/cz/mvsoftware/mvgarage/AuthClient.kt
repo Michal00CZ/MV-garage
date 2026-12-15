@@ -312,7 +312,8 @@ class AuthClient(context: Context) {
     ): Map<String, String> {
         val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
         val ids = call("/fuel/receipts", bearer = bearer).getJSONArray("fuel_entry_ids")
-        val missing = entries.filter { it.receiptUri.isBlank() }.map { it.id }.toSet()
+        val missing = entries.filter { it.receiptUri.isBlank() ||
+            !java.io.File(it.receiptUri).isFile }.map { it.id }.toSet()
         val downloaded = mutableMapOf<String,String>()
         val folder = java.io.File(appContext.filesDir, "fuel_receipts")
         withContext(Dispatchers.IO) { check(folder.exists() || folder.mkdirs()) }

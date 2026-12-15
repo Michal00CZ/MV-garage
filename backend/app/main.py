@@ -17,13 +17,14 @@ from email.message import EmailMessage
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+import re
 from uuid import UUID
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from pwdlib import PasswordHash
 from .rate_limit import rate_limit_middleware
 
@@ -438,7 +439,7 @@ def list_vehicles(user: dict = Depends(require_user)):
         rows = conn.execute(
             """SELECT v.id,v.name,v.make,v.model,v.model_year,v.vin,
                       v.registration_plate,v.odometer_km,v.engine,v.fuel_type,
-                      v.notes,v.is_primary,v.lifecycle_status,
+                      v.notes,v.is_primary,v.lifecycle_status,v.version,
                       (s.owner_can_interact AND (
                          p.plan_code='FREE'
                          OR (p.plan_code='PREMIUM' AND
@@ -528,6 +529,101 @@ def import_vehicles(data: VehicleImportRequest, user: dict = Depends(require_use
         {"local_id": str(v.local_id), "server_id": str(mapped[v.local_id])}
         for v in data.vehicles
     ],"created":len(pending)}
+
+
+class VehicleMetadataUpdate(BaseModel):
+    """Versioned owner-only metadata update; energy sources have a separate API."""
+    expected_version: int = Field(ge=1)
+    name: str = Field(min_length=1, max_length=200)
+    make: str = Field(default="", max_length=120)
+    model: str = Field(default="", max_length=120)
+    model_year: int | None = Field(default=None, ge=1886, le=2200)
+    vin: str = Field(default="", max_length=17)
+    registration_plate: str = Field(default="", max_length=40)
+    odometer_km: int = Field(ge=0)
+    engine: str = Field(default="", max_length=200)
+    notes: str = Field(default="", max_length=4000)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Název vozidla nesmí být prázdný")
+        return value
+
+    @field_validator("vin")
+    @classmethod
+    def validate_vin(cls, value: str) -> str:
+        value = value.strip().upper()
+        if value and not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", value):
+            raise ValueError("VIN musí obsahovat 17 platných znaků")
+        return value
+
+
+_METADATA_FIELDS = (
+    "name", "make", "model", "model_year", "vin",
+    "registration_plate", "odometer_km", "engine", "notes",
+)
+
+
+def vehicle_metadata_matches(row: dict, data: VehicleMetadataUpdate) -> bool:
+    """Allows a lost HTTP reply to be retried without false conflicts."""
+    for field in _METADATA_FIELDS:
+        value = getattr(data, field)
+        existing = row[field]
+        if field in ("make", "model", "vin", "registration_plate", "engine", "notes"):
+            existing = existing or ""
+        if existing != value:
+            return False
+    return True
+
+
+@app.patch("/vehicles/{vehicle_id}")
+def update_vehicle_metadata(
+    vehicle_id: UUID, data: VehicleMetadataUpdate,
+    user: dict = Depends(require_user)
+):
+    with app.state.pool.connection() as conn:
+        with conn.transaction():
+            vehicle = conn.execute(
+                """SELECT id,version,name,make,model,model_year,vin,
+                          registration_plate,odometer_km,engine,notes
+                     FROM vehicles
+                    WHERE id=%s AND owner_account_id=%s AND deleted_at IS NULL
+                    FOR UPDATE""", (vehicle_id, user["id"])
+            ).fetchone()
+            if vehicle is None:
+                raise HTTPException(404, "Vozidlo nebylo nalezeno")
+            state = conn.execute(
+                "SELECT owner_can_interact FROM vehicle_effective_state WHERE vehicle_id=%s",
+                (vehicle_id,)
+            ).fetchone()
+            if state is None or not state["owner_can_interact"]:
+                raise HTTPException(403, "Vozidlo je uzamčené")
+            if vehicle_metadata_matches(vehicle, data):
+                # Idempotent success, including after a lost response.
+                return {"changed": False, "version": vehicle["version"]}
+            if vehicle["version"] != data.expected_version:
+                raise HTTPException(
+                    409,
+                    "Údaje vozidla byly mezitím změněny na jiném zařízení. "
+                    "Místní změny zůstávají uložené; rozhodni, kterou verzi zachovat."
+                )
+            updated = conn.execute(
+                """UPDATE vehicles SET
+                       name=%s,make=%s,model=%s,model_year=%s,vin=%s,
+                       registration_plate=%s,odometer_km=%s,engine=%s,notes=%s,
+                       updated_at=now(),version=version+1
+                    WHERE id=%s AND owner_account_id=%s
+                    RETURNING version""",
+                (data.name, data.make or None, data.model or None,
+                 data.model_year, data.vin or None,
+                 data.registration_plate or None, data.odometer_km,
+                 data.engine or None, data.notes,
+                 vehicle_id, user["id"])
+            ).fetchone()
+    return {"changed": True, "version": updated["version"]}
 
 
 class VehiclePrimaryRequest(BaseModel):

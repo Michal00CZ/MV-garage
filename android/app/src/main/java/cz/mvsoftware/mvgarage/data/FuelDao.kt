@@ -31,8 +31,8 @@ interface FuelDao {
     @Query("SELECT * FROM fuel_entries ORDER BY filledAt ASC")
     suspend fun all(): List<FuelEntry>
 
-    @Query("UPDATE fuel_entries SET receiptUri = :path WHERE id = :id AND receiptUri = ''")
-    suspend fun attachReceipt(id: String, path: String)
+    @Query("UPDATE fuel_entries SET receiptUri = :path WHERE id = :id AND receiptUri = :expected")
+    suspend fun replaceReceiptIfUnchanged(id: String, expected: String, path: String): Int
 
     @Query("SELECT id FROM fuel_entries")
     suspend fun allIds(): List<String>

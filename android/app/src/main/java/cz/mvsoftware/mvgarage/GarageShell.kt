@@ -16,6 +16,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import cz.mvsoftware.mvgarage.data.VehicleEntity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +58,12 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             override fun onAvailable(network: Network) {
                 scope.launch { onlineEpoch++ }
             }
+            override fun onCapabilitiesChanged(network: Network,
+                capabilities: NetworkCapabilities) {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    scope.launch { onlineEpoch++ }
+                }
+            }
         }
         val registered=runCatching { manager.registerDefaultNetworkCallback(callback) }.isSuccess
         onDispose {
@@ -64,6 +73,16 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     var mergeChoices by remember { mutableStateOf<List<RemoteVehicle>?>(null) }
     var syncError by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
+    var syncedAt by rememberSaveable { mutableLongStateOf(0L) }
+    val syncMutex = remember { Mutex() }
+    val connectivity = remember(context) {
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    }
+    fun hasInternet(): Boolean {
+        val network = connectivity.activeNetwork ?: return false
+        return connectivity.getNetworkCapabilities(network)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
 
     suspend fun reconcileEnergy(account: String) {
         val pending = vm.syncSnapshot().filter {
@@ -115,69 +134,89 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         vm.acceptServiceRemote(downloaded, active)
     }
 
-    LaunchedEffect(auth.user?.email, onlineEpoch) {
-        val account = auth.user?.email
-        if (account != null) vm.claimGuestServiceActions(account)
-        vm.setVisibleAccount(account)
-        if (account == null) return@LaunchedEffect
-        val connectivity=context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network=connectivity.activeNetwork ?: return@LaunchedEffect
-        if (connectivity.getNetworkCapabilities(network)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) {
-            return@LaunchedEffect
-        }
-        syncing = true
-        try {
-            val local = vm.syncSnapshot()
-            val remote = auth.listRemoteVehicles()
-            val knownIds = remote.mapNotNull { it.localId }.toSet()
-            val pending = local.filter {
-                it.serverId == null && it.id !in knownIds &&
-                    (it.syncAccount == null || it.syncAccount == account)
-            }
-            when {
-                remote.isEmpty() && pending.isNotEmpty() -> {
+    /**
+     * All triggers (login, reconnect, resume and entry save) share one mutex.
+     * Each upload remains retryable and is isolated from other categories.
+     */
+    suspend fun syncAll(account: String) {
+        if (auth.user?.email != account || !hasInternet()) return
+        syncMutex.withLock {
+            if (auth.user?.email != account || !hasInternet()) return@withLock
+            syncing = true
+            syncError = null
+            try {
+                val local = vm.syncSnapshot()
+                val remote = auth.listRemoteVehicles()
+                val pending = pendingVehicleImports(local, remote, account)
+                if (remote.isNotEmpty() && pending.isNotEmpty()) {
+                    mergeChoices = remote
+                    return@withLock
+                }
+                if (pending.isNotEmpty()) {
                     auth.importVehicles(pending)
                     vm.acceptRemote(account, auth.listRemoteVehicles())
-                    reconcileEnergy(account)
-                    reconcileFuel(account)
-                    try { reconcileService(account) } catch (_: Exception) { /* Keep local services until API is deployed. */ }
-                }
-                pending.isEmpty() -> {
+                } else {
                     vm.acceptRemote(account, remote)
-                    reconcileFuel(account)
-                    try { reconcileService(account) } catch (_: Exception) { }
                 }
-                else -> mergeChoices = remote
+
+                val errors = mutableListOf<String>()
+                suspend fun attempt(label: String, work: suspend () -> Unit) {
+                    try {
+                        work()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        errors += "$label: " + (e.message ?: "neznámá chyba")
+                    }
+                }
+                attempt("Údaje vozidla") {
+                    for (vehicle in vm.pendingMetadata(account)) {
+                        val serverVersion = auth.updateRemoteMetadata(vehicle)
+                        vm.metadataSynced(vehicle, serverVersion)
+                    }
+                }
+                attempt("Zdroje energie") { reconcileEnergy(account) }
+                attempt("Tankování a účtenky") { reconcileFuel(account) }
+                attempt("Servis") { reconcileService(account) }
+                if (errors.isNotEmpty()) {
+                    syncError = "Některá data zatím nejsou synchronizovaná. " +
+                        "Zůstávají bezpečně uložená v telefonu. " +
+                        errors.joinToString(" | ").take(550)
+                } else {
+                    syncedAt = System.currentTimeMillis()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                syncError = e.message ?: "Synchronizace neproběhla. Lokální data zůstala zachována."
+            } finally {
+                syncing = false
             }
-        } catch (e: Exception) {
-            syncError = e.message ?: "Synchronizace se nezdařila. Lokální data jsou zachována."
-        } finally {
-            syncing = false
         }
     }
-    // Retry pending offline records when the user brings the app foreground.
-    // Record UUIDs make repeated uploads safe.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+
+    LaunchedEffect(auth.user?.email, onlineEpoch) {
         val account = auth.user?.email
-        if (account != null && !syncing && mergeChoices == null) {
-            scope.launch {
-                try { reconcileEnergy(account); reconcileFuel(account); reconcileService(account) }
-                catch (_: Exception) {
-                    // Offline is expected: local entries are never discarded.
-                    // The next resume/login or successful entry save retries.
-                }
-            }
+        vm.setVisibleAccount(account)
+        if (account != null) {
+            vm.claimGuestServiceActions(account)
+            syncAll(account)
+        } else {
+            mergeChoices = null
+            syncError = null
         }
     }
-    val pendingEnergyIds = vehicles.filter { it.energyDirty && it.serverId != null && it.canInteract }
-        .map { it.id to listOf(it.fuelType, it.secondaryFuelType, it.primaryCapacityMilli.toString(), it.secondaryCapacityMilli.toString()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        auth.user?.email?.let { account ->
+            scope.launch { syncAll(account) }
+        }
+    }
+    val pendingEnergyIds = vehicles.filter {
+        it.energyDirty && it.serverId != null && it.canInteract
+    }.map { it.id to it.primaryCapacityMilli }
     LaunchedEffect(auth.user?.email, pendingEnergyIds) {
         val account = auth.user?.email
-        if (account != null && pendingEnergyIds.isNotEmpty() && !syncing) {
-            try { reconcileEnergy(account) }
-            catch (e: Exception) { syncError = e.message ?: "Změna zdroje energie zůstala v telefonu." }
-        }
+        if (account != null && pendingEnergyIds.isNotEmpty()) syncAll(account)
     }
     val choices = mergeChoices
     if (choices != null) {
@@ -229,9 +268,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                             if (target == null) throw AuthFailure("Primární vozidlo nebylo nalezeno.")
                             auth.choosePrimary(target)
                             vm.acceptRemote(account ?: return@launch, auth.listRemoteVehicles())
-                            reconcileEnergy(account)
-                            reconcileFuel(account)
-                            try { reconcileService(account) } catch (_: Exception) { }
+                            syncAll(account)
                         } catch (e: Exception) {
                             syncError = e.message ?: "Synchronizace se nezdařila."
                         }
@@ -243,15 +280,6 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             }
         )
     }
-    if (syncError != null) {
-        AlertDialog(
-            onDismissRequest = { syncError = null },
-            title = { Text("Synchronizace se nezdařila") },
-            text = { Text(syncError.orEmpty()) },
-            confirmButton = { TextButton(onClick = { syncError = null }) { Text("OK") } }
-        )
-    }
-
     var selectedVehicleId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedVehicle = vehicles.firstOrNull { it.id == selectedVehicleId && it.canInteract }
         ?: vehicles.firstOrNull { it.isPrimary && it.canInteract }
@@ -314,7 +342,19 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                         vehicleCount = vehicles.size,
                         vehicleName = selectedVehicle?.name,
                         onGarage = { openTab("garage") },
-                        onRecords = { openTab("records") }
+                        onRecords = { openTab("records") },
+                        syncMessage = when {
+                            auth.user == null -> null
+                            syncing -> "Synchronizuji data s účtem…"
+                            !hasInternet() -> "Offline režim – data zůstávají v telefonu"
+                            mergeChoices != null -> "Vyber primární vozidlo pro synchronizaci"
+                            syncError != null -> syncError
+                            syncedAt > 0L -> "Data synchronizována"
+                            else -> "Připojeno. Čekám na synchronizaci."
+                        },
+                        syncBusy = syncing,
+                        syncProblem = syncError != null && hasInternet(),
+                        onRetrySync = { auth.user?.email?.let { scope.launch { syncAll(it) } } }
                     )
                 }
                 composable("garage") {
@@ -422,13 +462,11 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     ServiceEntryPage(vm, entry.arguments?.getString("id").orEmpty(),
                         onBack = { nav.popBackStack() },
                         onSaved = {
-                            val account = auth.user?.email
-                            if (account != null) scope.launch {
-                                try { reconcileService(account) } catch (_: Exception) {
-                                    // Safely retained locally for next synchronization.
-                                }
+                            auth.user?.email?.let { account ->
+                                scope.launch { syncAll(account) }
                             }
-                        })
+                        }
+                    )
                 }
                 composable(
                     "fuel/{id}?energy={energy}",
@@ -442,10 +480,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     val energy = entry.arguments?.getString("energy").orEmpty()
                     FuelEntryPage(vm, id, energy, onBack = { nav.popBackStack() }, onSaved = {
                         val account = auth.user?.email
-                        if (account != null) scope.launch {
-                            try { reconcileFuel(account) }
-                            catch (e: Exception) { syncError = e.message ?: "Tankování zůstalo v telefonu." }
-                        }
+                        if (account != null) scope.launch { syncAll(account) }
                     })
                 }
             }
@@ -688,7 +723,11 @@ private fun HomePage(
     vehicleCount: Int,
     vehicleName: String?,
     onGarage: () -> Unit,
-    onRecords: () -> Unit
+    onRecords: () -> Unit,
+    syncMessage: String?,
+    syncBusy: Boolean,
+    syncProblem: Boolean,
+    onRetrySync: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -700,6 +739,18 @@ private fun HomePage(
         Text("Přehled", style = MaterialTheme.typography.headlineLarge)
         Text("Všechno důležité o tvém vozidle na jednom místě.",
             color = Color(0xFFA4A4A4))
+        if (syncMessage != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (syncBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(syncMessage, style = MaterialTheme.typography.bodySmall)
+                    if (syncProblem && !syncBusy) {
+                        TextButton(onClick = onRetrySync) { Text("Opakovat synchronizaci") }
+                    }
+                }
+            }
+        }
         Card(onClick = onGarage, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("MOJE GARÁŽ", color = red, letterSpacing = 2.sp, fontSize = 12.sp)

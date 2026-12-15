@@ -79,6 +79,9 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     }
     fun observeVehicle(id: String) = repository.observeVehicle(id)
     suspend fun syncSnapshot() = repository.snapshot()
+    suspend fun pendingMetadata(account: String) = repository.pendingMetadata(account)
+    suspend fun metadataSynced(vehicle: cz.mvsoftware.mvgarage.data.VehicleEntity,
+        serverVersion: Long) = repository.markMetadataSynced(vehicle, serverVersion)
     suspend fun acceptRemote(account: String, remote: List<RemoteVehicle>) = repository.mergeRemote(account, remote)
     suspend fun acceptRemoteEnergy(account: String, sources: List<RemoteEnergySource>) =
         repository.mergeEnergy(account, sources)

@@ -27,5 +27,8 @@ data class VehicleEntity(
     val primaryRangeKm: Long = 0,
     val secondaryRangeKm: Long = 0,
     val energyDirty: Boolean = false,
-    val photoPath: String = ""
+    val photoPath: String = "",
+    // Pending offline edits remain authoritative locally until acknowledged by server.
+    val detailsDirty: Boolean = false,
+    val remoteVersion: Long = 0L
 )

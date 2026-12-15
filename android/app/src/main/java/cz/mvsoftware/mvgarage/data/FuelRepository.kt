@@ -13,7 +13,13 @@ class FuelRepository(
 ) {
     fun observe(vehicleId: String) = dao.observe(vehicleId)
     suspend fun snapshot(): List<FuelEntry> = dao.all()
-    suspend fun restoreReceipt(id: String, path: String) { dao.attachReceipt(id, path) }
+    suspend fun restoreReceipt(id: String, path: String) {
+        val existing = dao.byId(id) ?: return
+        val oldPath = existing.receiptUri
+        if (oldPath.isBlank() || !java.io.File(oldPath).isFile) {
+            dao.replaceReceiptIfUnchanged(id, oldPath, path)
+        }
+    }
     suspend fun acceptRemote(entries: List<FuelEntry>) {
         val vehiclesById = vehicles.all().map { it.id }.toSet()
         for (entry in entries) {
