@@ -47,8 +47,8 @@ může spustit instrumentační testy na Android emulátoru v GitHub Actions.
 
 - Backendový `POST /vehicles/{id}/metadata` musí být nasazen dřív než bude
   synchronizace offline změn metadat úspěšná na produkci.
-- Online konflikt je chráněn před tichým přepsáním, ale zatím nemá
-  interaktivní sloučení; uživatelská změna zůstává lokálně.
+- Online konflikt nikdy nemá sám přepsat lokální změny. V detailu vozidla
+  lze výslovně vybrat místní nebo serverovou verzi; pole se neslučují.
 - Dokumenty, připomínky, příjmy a výdaje mají v této verzi lokální evidenci;
   fuel/service cloud je append-only.
 - Emulátorové a fyzické testy se musí provést a zaznamenat; úspěšná

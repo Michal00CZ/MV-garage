@@ -90,8 +90,10 @@ a dokončování připomínek i zobrazení přihlášených vozidel offline.
   již synchronizovaného vozidla se ukládají do telefonu a nepřepisují se při
   stahování serverového seznamu. Nahrávají se přes autorizovaný verzovaný
   endpoint `POST /vehicles/{id}/metadata`; chybná nebo konfliktní verze končí HTTP 409,
-  **místní změny se neztrácejí**. Úprava z jiného zařízení může vyžadovat ruční
-  řešení konfliktu. Nový endpoint musí být nejprve nasazen na backend.
+  **místní změny se neztrácejí**. Při souběžné úpravě na jiném zařízení aplikace uchová místní verzi a
+  nabídne na detailu vozidla výslovnou volbu „Ponechat místní“ /
+  „Přijmout server“. Nejde o sloučení jednotlivých polí.
+  Nový endpoint musí být nejprve nasazen na backend.
 - Jediný mutex serializuje synchronizaci při startu, návratu sítě, návratu
   z pozadí a po nových záznamech. Chyba jedné oblasti nezabrání přenosu
   ostatních. UUID záznamů pomáhají předcházet duplicitám.

@@ -60,4 +60,44 @@ class RoomLedgerIntegrationTest {
             assertEquals(1,database.serviceDao().observe("v").first().size)
         } finally { database.close() }
     }
+    @Test
+    fun offlineVehicleEditsSurviveRefreshUntilUserResolvesConflict() = runBlocking {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val database=Room.inMemoryDatabaseBuilder(context,GarageDatabase::class.java).build()
+        try {
+            val account="owner@example.test"
+            val local=VehicleEntity(id="car1",name="Lokální název",
+                make="VW",model="Golf",serverId="server1",syncAccount=account,
+                detailsDirty=true,remoteVersion=3L,odometerKm=10000)
+            database.vehicleDao().insert(local)
+            val remote=RemoteVehicle(serverId="server1",localId="car1",
+                name="Serverový název",make="VW",model="Golf",
+                year=null,vin="",plate="",kilometers=9000,
+                engine="",fuel="",notes="",isPrimary=true,canInteract=true,
+                version=4L)
+            val repository=VehicleRepository(database,database.vehicleDao())
+
+            // Never silently overwrite offline modifications from another device.
+            repository.mergeRemote(account,listOf(remote))
+            val preserved=database.vehicleDao().getById(local.id)!!
+            assertEquals("Lokální název",preserved.name)
+            assertTrue(preserved.detailsDirty)
+            assertEquals(3L,preserved.remoteVersion)
+
+            // Explicitly choosing local data rebases to the current server version.
+            assertTrue(repository.resolveMetadataConflict(account,remote,true))
+            val keep=database.vehicleDao().getById(local.id)!!
+            assertEquals("Lokální název",keep.name)
+            assertTrue(keep.detailsDirty)
+            assertEquals(4L,keep.remoteVersion)
+
+            // Explicit server choice clears the queue and restores remote metadata.
+            assertTrue(repository.resolveMetadataConflict(account,remote,false))
+            val server=database.vehicleDao().getById(local.id)!!
+            assertEquals("Serverový název",server.name)
+            assertFalse(server.detailsDirty)
+            assertEquals(9000L,server.odometerKm)
+        } finally { database.close() }
+    }
+
 }
