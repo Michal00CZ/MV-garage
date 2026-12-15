@@ -172,7 +172,9 @@ fun VehicleRemindersScreen(vm: GarageViewModel, vehicleId: String, onBack: () ->
             }
         }
         Text("Naplánované připomínky",style=MaterialTheme.typography.titleMedium)
-        if (reminders.isEmpty()) Text("Zatím žádné připomínky.")
+        if (reminders.isEmpty()) GarageEmptyState(
+            "Zatím žádné připomínky",
+            "Nastav datum nebo nájezd pro STK, pojištění či příští servis.")
         reminders.forEach { reminder ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {

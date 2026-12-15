@@ -105,6 +105,14 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
+            if (vehicles.isEmpty()) {
+                item {
+                    GarageEmptyState(
+                        "V garáži zatím nic není",
+                        "Přidej své první vozidlo. Jeho záznamy pak budou dostupné i offline."
+                    )
+                }
+            }
             items(vehicles, key = { it.id }) { vehicle ->
                 Card(
                     modifier = Modifier.fillMaxWidth().height(110.dp)
@@ -143,6 +151,9 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                             )
                             if (!vehicle.canInteract) {
                                 Text("Uzamčeno · tarif", color = Color.Gray)
+                            } else if (vehicle.detailsDirty && vehicle.serverId != null) {
+                                Text("Neodeslaná úprava", color = Color(0xFFFFC56D),
+                                    style = MaterialTheme.typography.labelSmall)
                             }
                             if (vehicle.isPrimary) {
                                 Spacer(Modifier.height(5.dp))

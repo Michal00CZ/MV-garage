@@ -1,7 +1,7 @@
 # MV Garage – Android prototyp
 
 Nativní aplikace v Kotlinu: Jetpack Compose, Navigation Compose, ViewModel,
-Repository, Room (schéma v12), CameraX, Google ML Kit OCR a REST API (FastAPI).
+Repository, Room (schéma v13), CameraX, Google ML Kit OCR a REST API (FastAPI).
 Aplikaci lze používat i bez přihlášení a bez internetu.
 
 ## Spuštění a sestavení
@@ -83,3 +83,41 @@ Produkční backend a iOS patří do samostatné rozvojové etapy.
 Ověř zachování stávajících dat, posuvný formulář úpravy tankování,
 PDF a foto dokumentů po restartu, grafy vůči historii, vytváření
 a dokončování připomínek i zobrazení přihlášených vozidel offline.
+
+## Stabilizace pro odevzdání – offline režim, UX a testy
+
+- Room 12→13 přidává `detailsDirty` a `remoteVersion`. Změny údajů
+  již synchronizovaného vozidla se ukládají do telefonu a nepřepisují se při
+  stahování serverového seznamu. Nahrávají se přes autorizovaný verzovaný
+  endpoint `PATCH /vehicles/{id}`; chybná nebo konfliktní verze končí HTTP 409,
+  **místní změny se neztrácejí**. Úprava z jiného zařízení může vyžadovat ruční
+  řešení konfliktu. Nový endpoint musí být nejprve nasazen na backend.
+- Jediný mutex serializuje synchronizaci při startu, návratu sítě, návratu
+  z pozadí a po nových záznamech. Chyba jedné oblasti nezabrání přenosu
+  ostatních. UUID záznamů pomáhají předcházet duplicitám.
+- Ztracenou lokální účtenku aplikace znovu stáhne, pokud je na serveru.
+- Přehled ukazuje offline/sync stav a nabídne opakování při chybě; karty vozidel
+  označují neodeslané změny. Prázdné obrazovky a editace mají srozumitelnou
+  navigaci a návrat.
+- `testDebugUnitTest`: pravidla importu, porovnání metadat, validační logika
+  tachometru, statistiky a připomínky.
+- `assembleDebugAndroidTest`: kompilace instrumentačních testů.
+  `connectedDebugAndroidTest` na emulátoru: Compose UI, Room FK/cascade,
+  zachování metadat v migračním skriptu 12→13.
+- Backend: `python -m pytest backend/tests -q`; Pydantic validace,
+  idempotence opakování, autorizační a kolizní scénáře endpointu.
+- Školní aplikace je stále prototyp. Cloud dokumentů a připomínek a update/delete
+  serverového tankování/servisu nejsou v rozsahu této aktualizace.
+
+### Reprodukovatelné příkazy (PowerShell)
+
+```powershell
+cd C:\Users\Michal\Projects\MV-garage\android
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+# Když je připojen emulator (Android Studio):
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+Po změně větve používej `git fetch origin`, `git switch ...` a
+`git pull --ff-only`. Při přechodu na novou verzi **neodinstalovávej**
+aplikaci ani neprováděj Clear data: ověřujeme migraci skutečné lokální DB.

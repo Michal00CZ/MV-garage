@@ -91,7 +91,9 @@ fun VehicleDocumentsScreen(vm: GarageViewModel, vehicleId: String, onBack: () ->
                 }
             }
             Text("Uložené dokumenty", style=MaterialTheme.typography.titleMedium)
-            if (files.isEmpty()) Text("Zatím žádné dokumenty.")
+            if (files.isEmpty()) GarageEmptyState(
+                "Zatím žádné dokumenty",
+                "Přidej PDF nebo fotografii technického průkazu, pojištění či faktury.")
             files.forEach { doc ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {

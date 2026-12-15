@@ -36,7 +36,10 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
     filter:RecordFilter, showFilter:Boolean, onFilter:(RecordFilter)->Unit,
     onDismiss:()->Unit, onOpenRecord:(String,String)->Unit) {
     if(vehicleId==null) {
-        Column(Modifier.padding(20.dp)){Text("Nejdříve přidej vozidlo.")}
+        Column(Modifier.padding(20.dp)) {
+            GarageEmptyState("Vyber vozidlo",
+                "Záznamy se zobrazí po přidání nebo výběru vozidla v Garáži.")
+        }
         return
     }
     val fuels by remember(vehicleId){vm.observeFuel(vehicleId)}.collectAsStateWithLifecycle(initialValue=emptyList())
@@ -141,7 +144,15 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
                     }
                 }
             }
-            if(visible.isEmpty()) item { Text("Žádné záznamy pro vybrané filtry.") }
+            if(visible.isEmpty()) item {
+                if (all.isEmpty()) GarageEmptyState(
+                    "Zatím žádné záznamy",
+                    "Tankování, servis, výdaje a příjmy se po uložení zobrazí zde.")
+                else GarageEmptyState(
+                    "Filtr nenašel žádné výsledky",
+                    "Zkus jiné období nebo typ záznamu.",
+                    "Zrušit filtry", { onFilter(RecordFilter()) })
+            }
         }
     }
     if(showFilter) {
