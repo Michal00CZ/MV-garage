@@ -20,6 +20,9 @@ interface VehicleDao {
     @Insert
     suspend fun insert(vehicle: VehicleEntity)
 
+    @Query("DELETE FROM vehicles WHERE id = :id")
+    suspend fun deleteById(id: String): Int
+
     @Query("SELECT * FROM vehicles")
     suspend fun all(): List<VehicleEntity>
 

@@ -47,6 +47,14 @@ interface ExpenseDao {
 
     @Insert(onConflict=OnConflictStrategy.IGNORE)
     suspend fun insert(entry:ExpenseEntry)
+    @Update
+    suspend fun update(entry: ExpenseEntry): Int
+    @Query("SELECT * FROM expense_entries WHERE id=:id LIMIT 1")
+    suspend fun byId(id: String): ExpenseEntry?
+    @Query("DELETE FROM expense_entries WHERE id=:id")
+    suspend fun deleteById(id: String): Int
+    @Query("DELETE FROM expense_lines WHERE expenseId=:id")
+    suspend fun deleteLines(id: String)
 
     @Insert(onConflict=OnConflictStrategy.IGNORE)
     suspend fun insertLines(lines: List<ExpenseLine>)

@@ -52,18 +52,37 @@ private fun CompactExpensePrice(value: String, onValueChange: (String) -> Unit) 
 }
 
 @Composable
-fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) {
+fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
+    editing: cz.mvsoftware.mvgarage.data.ExpenseWithLines? = null) {
+    val editedTime = editing?.entry?.occurredAt?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    }
     val vehicle by vm.observeVehicle(vehicleId).collectAsStateWithLifecycle(initialValue = null)
     val custom by vm.customRecordCategories("EXPENSE").collectAsStateWithLifecycle(initialValue = emptyList())
-    var date by remember { mutableStateOf(LocalDate.now().toString()) }
-    var time by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
-    var km by remember { mutableStateOf("") }
-    var place by remember { mutableStateOf("") }
-    var driver by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var date by remember(editing?.entry?.id) { mutableStateOf(editedTime?.toLocalDate()?.toString() ?: LocalDate.now().toString()) }
+    var time by remember(editing?.entry?.id) { mutableStateOf(editedTime?.toLocalTime()?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
+    var km by remember(editing?.entry?.id) { mutableStateOf(editing?.entry?.odometerKm?.toString().orEmpty()) }
+    var place by remember(editing?.entry?.id) { mutableStateOf(editing?.entry?.place.orEmpty()) }
+    var driver by remember(editing?.entry?.id) { mutableStateOf(editing?.entry?.driver.orEmpty()) }
+    var note by remember(editing?.entry?.id) { mutableStateOf(editing?.entry?.note.orEmpty()) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
-    val lines = remember { mutableStateListOf<DraftExpense>() }
+    val lines = remember(editing?.entry?.id) {
+        mutableStateListOf<DraftExpense>().apply {
+            editing?.lines?.sortedBy { it.position }?.forEach { line ->
+                add(DraftExpense(line.category).apply {
+                    amount = BigDecimal(line.amountCents).divide(BigDecimal(100))
+                        .stripTrailingZeros().toPlainString()
+                })
+            }
+            if (editing != null && isEmpty()) {
+                add(DraftExpense(editing.entry.category).apply {
+                    amount = BigDecimal(editing.entry.amountCents).divide(BigDecimal(100))
+                        .stripTrailingZeros().toPlainString()
+                })
+            }
+        }
+    }
     var picker by remember { mutableStateOf(false) }
     val parsed = lines.map { item ->
         runCatching {
@@ -80,7 +99,7 @@ fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Nový výdaj", style = MaterialTheme.typography.headlineSmall)
+        Text(if (editing != null) "Upravit výdaj" else "Nový výdaj", style = MaterialTheme.typography.headlineSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(date, { date = it }, label = { Text("Datum (RRRR-MM-DD)") },
                 singleLine = true, modifier = Modifier.weight(1.3f))
@@ -152,15 +171,24 @@ fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit)
             } else {
                 saving = true
                 error = ""
-                vm.addExpense(vehicleId, d, t, odo,
-                    lines.mapIndexed { index, item -> item.category to requireNotNull(parsed[index]) },
-                    place, driver, note) { result ->
+                val lineDrafts = lines.mapIndexed { index, item ->
+                    item.category to requireNotNull(parsed[index])
+                }
+                val handler: (cz.mvsoftware.mvgarage.data.RecordSaveResult) -> Unit = { result ->
                     saving = false
                     if (result == cz.mvsoftware.mvgarage.data.RecordSaveResult.Saved) onBack()
                     else error = recordSaveMessage(result, odo, "Výdaj se nepodařilo uložit.")
                 }
+                if (editing == null) {
+                    vm.addExpense(vehicleId, d, t, odo, lineDrafts, place, driver, note, handler)
+                } else {
+                    val at = d.atTime(t).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    vm.updateExpenseRecord(editing.entry.copy(
+                        occurredAt = at, odometerKm = odo, place = place.trim(),
+                        driver = driver.trim(), note = note.trim()), lineDrafts, handler)
+                }
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Ukládám…" else "Uložit výdaj") }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Ukládám…" else if (editing != null) "Uložit změny" else "Uložit výdaj") }
         TextButton(onClick = onBack) { Text("Zpět") }
     }
 }

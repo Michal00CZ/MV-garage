@@ -18,6 +18,10 @@ import cz.mvsoftware.mvgarage.data.ExpenseEntry
 import cz.mvsoftware.mvgarage.data.ExpenseLine
 import cz.mvsoftware.mvgarage.data.FuelEntry
 import cz.mvsoftware.mvgarage.data.FuelDetails
+import cz.mvsoftware.mvgarage.data.ServiceEvent
+import cz.mvsoftware.mvgarage.data.ServiceWithActions
+import cz.mvsoftware.mvgarage.data.ExpenseWithLines
+import cz.mvsoftware.mvgarage.data.RecordEditorRepository
 import cz.mvsoftware.mvgarage.data.ServiceRepository
 import cz.mvsoftware.mvgarage.data.ServiceDraftAction
 import cz.mvsoftware.mvgarage.data.EnergySetup
@@ -32,6 +36,7 @@ import kotlinx.coroutines.launch
 
 class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao, private val db: GarageDatabase, private val odometer: OdometerValidator) : ViewModel() {
     private val activeAccount = MutableStateFlow<String?>(null)
+    private val editor = RecordEditorRepository(db, odometer)
     val vehicles = combine(repository.vehicles, activeAccount) { all, account ->
         all.filter { it.syncAccount == null || (account != null && it.syncAccount == account) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -53,6 +58,29 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         cents: Long, full: Boolean, note: String, onResult: (RecordSaveResult) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
+        }
+    }
+    fun updateFuelRecord(entry: FuelEntry, onResult: (RecordSaveResult) -> Unit) {
+        viewModelScope.launch { onResult(editor.updateFuel(entry)) }
+    }
+    fun updateServiceRecord(event: ServiceEvent, actions: List<ServiceDraftAction>,
+        onResult: (RecordSaveResult) -> Unit) {
+        viewModelScope.launch { onResult(editor.updateService(event, actions)) }
+    }
+    fun updateExpenseRecord(entry: ExpenseEntry, lines: List<Pair<String, Long>>,
+        onResult: (RecordSaveResult) -> Unit) {
+        viewModelScope.launch { onResult(editor.updateExpense(entry, lines)) }
+    }
+    fun updateIncomeRecord(entry: IncomeEntry, onResult: (RecordSaveResult) -> Unit) {
+        viewModelScope.launch { onResult(editor.updateIncome(entry)) }
+    }
+    fun deleteRecord(vehicleId: String, kind: String, id: String,
+        onResult: (RecordSaveResult) -> Unit) {
+        viewModelScope.launch { onResult(editor.delete(vehicleId, kind, id)) }
+    }
+    fun deleteVehicle(id: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            onResult(runCatching { repository.deleteLocal(id, activeAccount.value) }.getOrDefault(false))
         }
     }
     fun customRecordCategories(kind: String) = categories.observe(kind)
@@ -171,9 +199,9 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         }
     }
     fun addVehicle(name: String, make: String, model: String, energy: EnergySetup,
-        onResult: (Boolean) -> Unit) {
+        photoPath: String = "", onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
-            onResult(repository.addVehicle(name, make, model, activeAccount.value, energy))
+            onResult(repository.addVehicle(name, make, model, activeAccount.value, energy, photoPath))
         }
     }
 
@@ -183,11 +211,11 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     fun saveVehicle(
         id: String, name: String, make: String, model: String,
         plate: String, vin: String, year: Int?, engine: String, fuel: String,
-        kilometers: Long, notes: String, onResult: (Boolean) -> Unit
+        kilometers: Long, notes: String, photoPath: String, onResult: (Boolean) -> Unit
     ) {
         viewModelScope.launch {
             val ok = repository.updateDetails(
-                id, name, make, model, plate, vin, year, engine, fuel, kilometers, notes
+                id, name, make, model, plate, vin, year, engine, fuel, kilometers, notes, photoPath
             )
             onResult(ok)
         }

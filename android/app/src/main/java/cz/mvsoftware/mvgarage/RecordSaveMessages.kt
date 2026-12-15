@@ -21,6 +21,7 @@ internal fun recordSaveMessage(
     RecordSaveResult.InvalidValues -> "Zkontroluj platnost zadaných údajů."
     RecordSaveResult.VehicleUnavailable -> "Pro toto vozidlo nyní nelze ukládat záznamy."
     RecordSaveResult.StorageFailure -> genericFailure
+    RecordSaveResult.ServerManaged -> "Tento záznam je synchronizován se serverem. Úpravy a mazání budou dostupné po rozšíření serverového API."
     is RecordSaveResult.BelowPrevious ->
         "Zadaný stav " + enteredKm + " km je nižší než starší záznam " +
             referenceText(result.reference) + "."

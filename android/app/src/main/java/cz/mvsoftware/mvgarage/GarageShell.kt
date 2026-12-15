@@ -253,13 +253,13 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             if (!route.startsWith("vehicle/")) {
                 ActiveVehicleBar(
                     vehicles = vehicles,
-                    selectedId = if (route.startsWith("record-detail/")) {
+                    selectedId = if (route.startsWith("record-detail/") || route.startsWith("record-edit/")) {
                          backStack?.arguments?.getString("vehicleId")
                      } else if (route.startsWith("fuel/") || route.startsWith("service/") ||
                          route.startsWith("expense/") || route.startsWith("income/")) {
                          backStack?.arguments?.getString("id")
                      } else selectedVehicle?.id,
-                    selectorEnabled = !(route.startsWith("record-detail/") || route.startsWith("fuel/") ||
+                    selectorEnabled = !(route.startsWith("record-detail/") || route.startsWith("record-edit/") || route.startsWith("fuel/") ||
                          route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/")),
                     onSelect = { selectedVehicleId = it },
                     onGarage = { openTab("garage") },
@@ -274,7 +274,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     route == "profile" -> "more"
                     route.startsWith("fuel/") || route.startsWith("service/") ||
                          route.startsWith("expense/") || route.startsWith("income/") ||
-                         route.startsWith("record-detail/") -> "records"
+                         route.startsWith("record-detail/") || route.startsWith("record-edit/") -> "records"
                     else -> route
                 },
                 onTab = ::openTab,
@@ -317,8 +317,26 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                          entry.arguments?.getString("vehicleId").orEmpty(),
                          entry.arguments?.getString("kind").orEmpty(),
                          entry.arguments?.getString("recordId").orEmpty(),
-                         onBack = { nav.popBackStack() }
+                         onBack = { nav.popBackStack() },
+                         onEdit = { nav.navigate("record-edit/" +
+                             entry.arguments?.getString("vehicleId").orEmpty() + "/" +
+                             entry.arguments?.getString("kind").orEmpty() + "/" +
+                             entry.arguments?.getString("recordId").orEmpty()) }
                      )
+                 }
+                 composable(
+                     "record-edit/{vehicleId}/{kind}/{recordId}",
+                     arguments = listOf(
+                         navArgument("vehicleId") { type = NavType.StringType },
+                         navArgument("kind") { type = NavType.StringType },
+                         navArgument("recordId") { type = NavType.StringType }
+                     )
+                 ) { entry ->
+                     RecordEditScreen(vm,
+                         entry.arguments?.getString("vehicleId").orEmpty(),
+                         entry.arguments?.getString("kind").orEmpty(),
+                         entry.arguments?.getString("recordId").orEmpty(),
+                         onBack = { nav.popBackStack() })
                  }
                  composable("more") { MorePage(auth, onProfile = { nav.navigate("profile") }) }
                 composable("profile") { AccountProfilePage(vm, auth, onBack = { nav.popBackStack() }, onAuth = { nav.navigate("auth") }) }

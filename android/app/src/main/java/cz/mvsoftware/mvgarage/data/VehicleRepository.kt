@@ -1,8 +1,9 @@
 package cz.mvsoftware.mvgarage.data
 
 import cz.mvsoftware.mvgarage.RemoteEnergySource
+import androidx.room.withTransaction
 
-class VehicleRepository(private val dao: VehicleDao) {
+class VehicleRepository(private val db: GarageDatabase, private val dao: VehicleDao) {
     suspend fun snapshot(): List<VehicleEntity> = dao.all()
 
     suspend fun mergeRemote(account: String, remote: List<cz.mvsoftware.mvgarage.RemoteVehicle>) {
@@ -31,7 +32,7 @@ class VehicleRepository(private val dao: VehicleDao) {
     // Keep additional vehicles as local copies for future sync, even on Free.
     // Only the primary vehicle is accessible without a paid entitlement.
     suspend fun addVehicle(name: String, make: String, model: String, account: String?,
-                           energy: EnergySetup): Boolean {
+                           energy: EnergySetup, photoPath: String = ""): Boolean {
         if (name.isBlank() || !energy.isValid()) return false
         val existing = dao.all()
         val scoped = existing.filter { it.syncAccount == null || it.syncAccount == account }
@@ -43,7 +44,7 @@ class VehicleRepository(private val dao: VehicleDao) {
             primaryCapacityMilli = energy.capacityMilli,
             secondaryCapacityMilli = energy.secondaryCapacityMilli,
             primaryRangeKm = energy.rangeKm, secondaryRangeKm = energy.secondaryRangeKm,
-            energyDirty = true))
+            energyDirty = true, photoPath = photoPath))
         return true
     }
 
@@ -78,10 +79,25 @@ class VehicleRepository(private val dao: VehicleDao) {
         dao.update(current.copy(energyDirty = false))
     }
 
+    suspend fun deleteLocal(id: String, account: String?): Boolean = db.withTransaction {
+        val current = dao.getById(id) ?: return@withTransaction false
+        if (!current.canInteract || current.serverId != null || current.syncAccount != account) {
+            return@withTransaction false
+        }
+        if (dao.deleteById(id) != 1) return@withTransaction false
+        if (current.isPrimary) {
+            dao.all().filter { it.serverId == null && it.syncAccount == account }
+                .sortedBy { it.name }.firstOrNull()?.let { candidate ->
+                    dao.update(candidate.copy(isPrimary = true, canInteract = true))
+                }
+        }
+        true
+    }
+
     suspend fun updateDetails(
         id: String, name: String, make: String, model: String,
         plate: String, vin: String, year: Int?, engine: String, fuel: String,
-        kilometers: Long, notes: String
+        kilometers: Long, notes: String, photoPath: String
     ): Boolean {
         if (name.isBlank() || kilometers < 0 || year != null && year !in 1886..2100) return false
         if (vin.isNotBlank() && (vin.length != 17 || !vin.matches(Regex("[A-HJ-NPR-Z0-9]{17}")))) return false
@@ -89,7 +105,7 @@ class VehicleRepository(private val dao: VehicleDao) {
         dao.update(current.copy(name = name.trim(), make = make.trim(), model = model.trim(),
             licensePlate = plate.trim().uppercase(), vin = vin.trim().uppercase(),
             productionYear = year, engine = engine.trim(), fuelType = fuel.trim(),
-            odometerKm = kilometers, notes = notes.trim()))
+            odometerKm = kilometers, notes = notes.trim(), photoPath = photoPath))
         return true
     }
 }

@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -35,4 +36,10 @@ interface IncomeDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entry: IncomeEntry)
+    @Update
+    suspend fun update(entry: IncomeEntry): Int
+    @Query("SELECT * FROM income_entries WHERE id=:id LIMIT 1")
+    suspend fun byId(id: String): IncomeEntry?
+    @Query("DELETE FROM income_entries WHERE id=:id")
+    suspend fun deleteById(id: String): Int
 }

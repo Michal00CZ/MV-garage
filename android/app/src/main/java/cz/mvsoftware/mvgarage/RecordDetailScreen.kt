@@ -178,7 +178,8 @@ fun RecordDetailScreen(
     vehicleId: String,
     kind: String,
     recordId: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onEdit: () -> Unit
 ) {
     val vehicle by remember(vehicleId) { vm.observeVehicle(vehicleId) }
         .collectAsStateWithLifecycle(initialValue = null)
@@ -190,6 +191,18 @@ fun RecordDetailScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val incomes by remember(vehicleId) { vm.observeIncomes(vehicleId) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    var deleteConfirm by remember(vehicleId, kind, recordId) { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf("") }
+    val recordExists = when (kind) {
+        "FUEL" -> fuels.any { it.id == recordId }
+        "SERVICE" -> services.any { it.event.id == recordId }
+        "EXPENSE" -> expenses.any { it.entry.id == recordId }
+        "INCOME" -> incomes.any { it.id == recordId }
+        else -> false
+    }
+    val canChange = recordExists && vehicle?.canInteract == true &&
+        cz.mvsoftware.mvgarage.data.supportsLocalRecordMutation(vehicle?.serverId, kind)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -219,5 +232,53 @@ fun RecordDetailScreen(
                 else -> Text("Neznámý typ záznamu.")
             }
         }
+        if (recordExists && vehicle?.canInteract == true) {
+            if (canChange) {
+                Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
+                    Text("Upravit záznam")
+                }
+                OutlinedButton(onClick = { deleteConfirm = true },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text("Odstranit záznam", color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                Text("Serverově synchronizované tankování a servis zatím nelze upravovat ani mazat.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (deleteError.isNotBlank()) {
+            Text(deleteError, color = MaterialTheme.colorScheme.error)
+        }
     }
+    if (deleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!deleting) deleteConfirm = false },
+            title = { Text("Odstranit záznam?") },
+            text = { Text("Záznam a všechny jeho položky budou nevratně smazány.") },
+            confirmButton = {
+                TextButton(enabled = !deleting, onClick = {
+                    deleting = true
+                    val receipt = if (kind == "FUEL") {
+                        fuels.firstOrNull { it.id == recordId }?.receiptUri.orEmpty()
+                    } else ""
+                    vm.deleteRecord(vehicleId, kind, recordId) { result ->
+                        deleting = false
+                        deleteConfirm = false
+                        if (result == cz.mvsoftware.mvgarage.data.RecordSaveResult.Saved) {
+                            if (receipt.isNotBlank()) File(receipt).delete()
+                            onBack()
+                        } else {
+                            deleteError = recordSaveMessage(result, null, "Záznam se nepodařilo odstranit.")
+                        }
+                    }
+                }) { Text("Nevratně odstranit", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { deleteConfirm = false }) {
+                    Text("Zrušit")
+                }
+            }
+        )
+    }
+
 }

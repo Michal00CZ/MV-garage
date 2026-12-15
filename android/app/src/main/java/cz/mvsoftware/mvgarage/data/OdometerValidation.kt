@@ -10,41 +10,41 @@ data class OdometerReference(val odometerKm: Long, val recordedAt: Long, val rec
 interface OdometerDao {
     @Query("""
         SELECT odometerKm, recordedAt, recordType FROM (
-            SELECT odometerKm, filledAt AS recordedAt,
+            SELECT id, 'FUEL' AS kind, odometerKm, filledAt AS recordedAt,
                 CASE WHEN energyType = 'ELECTRICITY' THEN 'Nabíjení' ELSE 'Tankování' END AS recordType
             FROM fuel_entries WHERE vehicleId = :vehicleId
             UNION ALL
-            SELECT odometerKm, performedAt AS recordedAt, 'Servis' AS recordType
+            SELECT id, 'SERVICE' AS kind, odometerKm, performedAt AS recordedAt, 'Servis' AS recordType
             FROM service_events WHERE vehicleId = :vehicleId
             UNION ALL
-            SELECT odometerKm, occurredAt AS recordedAt, 'Výdaj' AS recordType
+            SELECT id, 'EXPENSE' AS kind, odometerKm, occurredAt AS recordedAt, 'Výdaj' AS recordType
             FROM expense_entries WHERE vehicleId = :vehicleId
             UNION ALL
-            SELECT odometerKm, occurredAt AS recordedAt, 'Příjem' AS recordType
+            SELECT id, 'INCOME' AS kind, odometerKm, occurredAt AS recordedAt, 'Příjem' AS recordType
             FROM income_entries WHERE vehicleId = :vehicleId
-        ) WHERE odometerKm IS NOT NULL AND recordedAt <= :timestamp
+        ) WHERE odometerKm IS NOT NULL AND NOT (kind=:excludedKind AND id=:excludedId) AND recordedAt <= :timestamp
         ORDER BY odometerKm DESC, recordedAt DESC LIMIT 1
     """)
-    suspend fun previous(vehicleId: String, timestamp: Long): OdometerReference?
+    suspend fun previous(vehicleId: String, timestamp: Long, excludedKind: String, excludedId: String): OdometerReference?
 
     @Query("""
         SELECT odometerKm, recordedAt, recordType FROM (
-            SELECT odometerKm, filledAt AS recordedAt,
+            SELECT id, 'FUEL' AS kind, odometerKm, filledAt AS recordedAt,
                 CASE WHEN energyType = 'ELECTRICITY' THEN 'Nabíjení' ELSE 'Tankování' END AS recordType
             FROM fuel_entries WHERE vehicleId = :vehicleId
             UNION ALL
-            SELECT odometerKm, performedAt AS recordedAt, 'Servis' AS recordType
+            SELECT id, 'SERVICE' AS kind, odometerKm, performedAt AS recordedAt, 'Servis' AS recordType
             FROM service_events WHERE vehicleId = :vehicleId
             UNION ALL
-            SELECT odometerKm, occurredAt AS recordedAt, 'Výdaj' AS recordType
+            SELECT id, 'EXPENSE' AS kind, odometerKm, occurredAt AS recordedAt, 'Výdaj' AS recordType
             FROM expense_entries WHERE vehicleId = :vehicleId
             UNION ALL
-            SELECT odometerKm, occurredAt AS recordedAt, 'Příjem' AS recordType
+            SELECT id, 'INCOME' AS kind, odometerKm, occurredAt AS recordedAt, 'Příjem' AS recordType
             FROM income_entries WHERE vehicleId = :vehicleId
-        ) WHERE odometerKm IS NOT NULL AND recordedAt >= :timestamp
+        ) WHERE odometerKm IS NOT NULL AND NOT (kind=:excludedKind AND id=:excludedId) AND recordedAt >= :timestamp
         ORDER BY odometerKm ASC, recordedAt ASC LIMIT 1
     """)
-    suspend fun next(vehicleId: String, timestamp: Long): OdometerReference?
+    suspend fun next(vehicleId: String, timestamp: Long, excludedKind: String, excludedId: String): OdometerReference?
 }
 
 sealed interface RecordSaveResult {
@@ -52,6 +52,7 @@ sealed interface RecordSaveResult {
     data object InvalidValues : RecordSaveResult
     data object VehicleUnavailable : RecordSaveResult
     data object StorageFailure : RecordSaveResult
+    data object ServerManaged : RecordSaveResult
     data class BelowPrevious(val reference: OdometerReference) : RecordSaveResult
     data class AboveNext(val reference: OdometerReference) : RecordSaveResult
 }
@@ -71,9 +72,11 @@ internal fun validateOdometerSequence(
 
 class OdometerValidator(private val dao: OdometerDao) {
     /** Používat uvnitř stejné Room transakce jako následné vložení záznamu. */
-    suspend fun check(vehicleId: String, timestamp: Long, km: Long?): RecordSaveResult? {
+    suspend fun check(vehicleId: String, timestamp: Long, km: Long?,
+        excludedKind: String = "", excludedId: String = ""): RecordSaveResult? {
         if (km == null) return null
         if (km < 0) return RecordSaveResult.InvalidValues
-        return validateOdometerSequence(km, dao.previous(vehicleId, timestamp), dao.next(vehicleId, timestamp))
+        return validateOdometerSequence(km, dao.previous(vehicleId, timestamp, excludedKind, excludedId),
+            dao.next(vehicleId, timestamp, excludedKind, excludedId))
     }
 }

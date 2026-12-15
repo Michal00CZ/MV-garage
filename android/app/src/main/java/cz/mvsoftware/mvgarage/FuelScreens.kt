@@ -97,26 +97,32 @@ fun FuelHistory(vehicleId: String, vm: GarageViewModel) {
 }
 
 @Composable
-fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "", onSaved: () -> Unit) {
-    var date by remember { mutableStateOf(LocalDate.now().toString()) }
-    var clock by remember { mutableStateOf(LocalTime.now().withSecond(0).withNano(0).toString()) }
-    var dateEdited by remember { mutableStateOf(false) }
-    var timeEdited by remember { mutableStateOf(false) }
-    var km by remember { mutableStateOf("") }
-    var liters by remember { mutableStateOf("") }
-    var total by remember { mutableStateOf("") }
-    var full by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf("") }
+fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "",
+    onSaved: () -> Unit, editing: cz.mvsoftware.mvgarage.data.FuelEntry? = null) {
+    val editedTime = editing?.filledAt?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime()
+    }
+    fun displayAmount(value: Long, divisor: Long): String =
+        BigDecimal(value).divide(BigDecimal(divisor)).stripTrailingZeros().toPlainString()
+    var date by remember(editing?.id) { mutableStateOf(editedTime?.toLocalDate()?.toString() ?: LocalDate.now().toString()) }
+    var clock by remember(editing?.id) { mutableStateOf(editedTime?.toLocalTime()?.withSecond(0)?.withNano(0)?.toString() ?: LocalTime.now().withSecond(0).withNano(0).toString()) }
+    var dateEdited by remember(editing?.id) { mutableStateOf(editing != null) }
+    var timeEdited by remember(editing?.id) { mutableStateOf(editing != null) }
+    var km by remember(editing?.id) { mutableStateOf(editing?.odometerKm?.toString().orEmpty()) }
+    var liters by remember(editing?.id) { mutableStateOf(editing?.let { displayAmount(it.litersMilli, 1000) }.orEmpty()) }
+    var total by remember(editing?.id) { mutableStateOf(editing?.let { displayAmount(it.totalPriceCents, 100) }.orEmpty()) }
+    var full by remember(editing?.id) { mutableStateOf(editing?.fullTank ?: false) }
+    var note by remember(editing?.id) { mutableStateOf(editing?.note.orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val vehicle by remember(vehicleId) { vm.observeVehicle(vehicleId) }
         .collectAsStateWithLifecycle(initialValue = null)
     var chosen by remember(vehicleId, vehicle?.fuelType, initialEnergy) {
         val options = setOf("PETROL","DIESEL","LPG","CNG","ELECTRICITY","HYDROGEN","OTHER")
-        mutableStateOf(initialEnergy.takeIf { it in options }
+        mutableStateOf(editing?.energyType?.takeIf { it in options } ?: initialEnergy.takeIf { it in options }
             ?: vehicle?.fuelType?.takeIf { it in options } ?: "PETROL")
     }
-    var grade by remember { mutableStateOf("N95") }
+    var grade by remember(editing?.id) { mutableStateOf(editing?.fuelGrade ?: "N95") }
     LaunchedEffect(chosen) {
         val validGrades = if (chosen == "PETROL") setOf("N95","N98","N100","OTHER")
             else if (chosen == "DIESEL") setOf("B7","B10","XTL","OTHER")
@@ -125,17 +131,17 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             "PETROL" -> "N95"; "DIESEL" -> "B7"; else -> ""
         }
     }
-    var premium by remember { mutableStateOf(false) }
-    var brand by remember { mutableStateOf("") }
-    var free by remember { mutableStateOf(false) }
-    var skipLevels by remember { mutableStateOf(false) }
-    var levels by remember { mutableStateOf(20f..80f) }
-    var duration by remember { mutableStateOf("") }
-    var place by remember { mutableStateOf("") }
-    var payment by remember { mutableStateOf("") }
-    var unitPrice by remember { mutableStateOf("") }
+    var premium by remember(editing?.id) { mutableStateOf(editing?.premiumFuel ?: false) }
+    var brand by remember(editing?.id) { mutableStateOf(editing?.fuelBrand.orEmpty()) }
+    var free by remember(editing?.id) { mutableStateOf(editing?.isFree ?: false) }
+    var skipLevels by remember(editing?.id) { mutableStateOf(editing != null && editing.levelBefore == null && editing.levelAfter == null) }
+    var levels by remember(editing?.id) { mutableStateOf((editing?.levelBefore ?: 20).toFloat()..(editing?.levelAfter ?: 80).toFloat()) }
+    var duration by remember(editing?.id) { mutableStateOf(editing?.durationMinutes?.toString().orEmpty()) }
+    var place by remember(editing?.id) { mutableStateOf(editing?.place.orEmpty()) }
+    var payment by remember(editing?.id) { mutableStateOf(editing?.paymentMethod.orEmpty()) }
+    var unitPrice by remember(editing?.id) { mutableStateOf(editing?.takeIf { it.litersMilli > 0 }?.let { BigDecimal(it.totalPriceCents).multiply(BigDecimal(10)).divide(BigDecimal(it.litersMilli), 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }.orEmpty()) }
     val context = LocalContext.current
-    var receiptPath by remember { mutableStateOf("") }
+    var receiptPath by remember(editing?.id) { mutableStateOf(editing?.receiptUri.orEmpty()) }
     var receiptError by remember { mutableStateOf(false) }
     var receiptMenu by remember { mutableStateOf(false) }
     var previewPath by remember { mutableStateOf("") }
@@ -169,17 +175,18 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             } ?: error("Nelze otevřít obrázek")
         }
     }
-    var pendingPhoto by remember { mutableStateOf("") }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val file = File(pendingPhoto)
-        if (saved && file.exists() && file.length() > 0L) {
-            previewPath = file.absolutePath
-            receiptError = false
-        } else {
-            file.delete()
-            receiptError = true
-        }
-        pendingPhoto = ""
+    var cameraOpen by remember { mutableStateOf(false) }
+    if (cameraOpen) {
+        CameraXCaptureDialog(
+            folderName = "fuel_receipts",
+            title = "Vyfotit účtenku",
+            onCaptured = { file ->
+                previewPath = file.absolutePath
+                receiptError = false
+                cameraOpen = false
+            },
+            onDismiss = { cameraOpen = false }
+        )
     }
     fun confirmReceipt(scan: Boolean) {
         receiptPath = previewPath
@@ -235,14 +242,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
                         TextButton(onClick = {
                             File(previewPath).delete()
                             previewPath = ""
-                            try {
-                                val folder = File(context.filesDir, "fuel_receipts")
-                                check(folder.exists() || folder.mkdirs())
-                                val file = File(folder, UUID.randomUUID().toString() + ".jpg")
-                                pendingPhoto = file.absolutePath
-                                camera.launch(FileProvider.getUriForFile(context,
-                                    context.packageName + ".fileprovider", file))
-                            } catch (_: Exception) { receiptError = true }
+                            cameraOpen = true
                         }) { Text("Vyfotit znovu") }
                     }
                     OutlinedButton(onClick = { confirmReceipt(false) },
@@ -310,7 +310,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
 
     Row(modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(if (electric) "Nové nabíjení" else "Nové tankování",
+        Text(if (editing != null) "Upravit záznam" else if (electric) "Nové nabíjení" else "Nové tankování",
             style = MaterialTheme.typography.titleLarge)
         Box {
             IconButton(onClick = { receiptMenu = true }) {
@@ -319,17 +319,7 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             DropdownMenu(expanded = receiptMenu, onDismissRequest = { receiptMenu = false }) {
                 DropdownMenuItem(text = { Text("Vyfotit účtenku") }, onClick = {
                     receiptMenu = false
-                    try {
-                        val folder = File(context.filesDir, "fuel_receipts")
-                        check(folder.exists() || folder.mkdirs())
-                        val file = File(folder, UUID.randomUUID().toString() + ".jpg")
-                        pendingPhoto = file.absolutePath
-                        camera.launch(FileProvider.getUriForFile(
-                            context, context.packageName + ".fileprovider", file))
-                    } catch (_: Exception) {
-                        pendingPhoto = ""
-                        receiptError = true
-                    }
+                    cameraOpen = true
                 })
                 DropdownMenuItem(text = { Text("Vybrat fotografii") }, onClick = {
                     receiptMenu = false
@@ -342,7 +332,6 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         Row {
             Text("Příloha účtenky přidána")
             TextButton(onClick = {
-                File(receiptPath).delete()
                 receiptPath = ""
             }) { Text("Odebrat") }
         }
@@ -491,15 +480,33 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         val p = cents ?: return@Button
         saving = true
         error = ""
-        vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full && !electric && !skipLevels && levels.endInclusive >= 100f, note, { result ->
-            saving = false
-            error = recordSaveMessage(result, k, "Tankování se nepodařilo uložit.")
-            if (result == RecordSaveResult.Saved) onSaved()
-        }, FuelDetails(energyType = chosen, fuelGrade = grade, premiumFuel = premium,
+        val fullTank = full && !electric && !skipLevels && levels.endInclusive >= 100f
+        val details = FuelDetails(energyType = chosen, fuelGrade = grade, premiumFuel = premium,
             fuelBrand = brand, isFree = free,
             levelBefore = if (!skipLevels) levels.start.toInt() else null,
             levelAfter = if (!skipLevels) levels.endInclusive.toInt() else null,
             durationMinutes = if (electric) duration.toIntOrNull() else null,
-            place = place, paymentMethod = payment, receiptUri = receiptPath))
-    }) { Text(if (saving) "Ukládám…" else "Uložit tankování") }
+            place = place, paymentMethod = payment, receiptUri = receiptPath)
+        val onResult: (RecordSaveResult) -> Unit = { result ->
+            saving = false
+            error = recordSaveMessage(result, k, "Záznam se nepodařilo uložit.")
+            if (result == RecordSaveResult.Saved) onSaved()
+        }
+        if (editing == null) {
+            vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p,
+                fullTank, note, onResult, details)
+        } else {
+            val at = d.atTime(t).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            vm.updateFuelRecord(editing.copy(
+                filledAt = at, odometerKm = k, litersMilli = l,
+                totalPriceCents = if (free) 0L else p, fullTank = fullTank,
+                note = note.trim(), energyType = details.energyType,
+                fuelGrade = details.fuelGrade, premiumFuel = details.premiumFuel,
+                fuelBrand = details.fuelBrand, isFree = details.isFree,
+                levelBefore = details.levelBefore, levelAfter = details.levelAfter,
+                durationMinutes = details.durationMinutes, place = details.place,
+                paymentMethod = details.paymentMethod, receiptUri = details.receiptUri
+            ), onResult)
+        }
+    }) { Text(if (saving) "Ukládám…" else if (editing != null) "Uložit změny" else "Uložit tankování") }
 }
