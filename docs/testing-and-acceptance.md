@@ -80,3 +80,7 @@ cd C:\Users\Michal\Projects\MV-garage\android
 Zkontrolovat verzi Espresso 3.7.0 ve výpisu závislostí a všech pět
 instrumentačních testů PASS. Varování Gradlu 9 o deprecated funkcích
 nejsou příčinou této runtime výjimky a nezastavují sestavení.
+
+### Android 17 SDK CI compatibility
+
+Android 17 API 37 is published as SDK `platforms;android-37.0`, not `platforms;android-37`. The GitHub emulator workflow uses `api-level: '37.0'` and `channel: canary`. Previous CI failure `Failed to find package 'platforms;android-37'` occurred before app tests started, not in Compose UI.

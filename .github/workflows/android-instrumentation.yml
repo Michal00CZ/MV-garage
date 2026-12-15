@@ -14,7 +14,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [35, 37]
+        include:
+          - api-level: '35'
+            sdk-channel: stable
+          - api-level: '37.0'
+            sdk-channel: canary
     name: Android API ${{ matrix.api-level }} integration tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -35,6 +39,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}
+          channel: ${{ matrix.sdk-channel }}
           target: google_apis
           arch: x86_64
           disable-animations: true
