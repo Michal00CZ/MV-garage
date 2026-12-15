@@ -50,7 +50,7 @@ fun CameraXCaptureDialog(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         permitted = granted
-        if (!granted) error = "Přístup k fotoaparátu nebyl povolen."
+        error = if (granted) "" else "Přístup k fotoaparátu nebyl povolen."
     }
 
     LaunchedEffect(permitted, controller, owner) {
