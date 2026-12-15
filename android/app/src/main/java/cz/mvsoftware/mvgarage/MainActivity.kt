@@ -32,6 +32,7 @@ import cz.mvsoftware.mvgarage.data.GarageDatabase
 import cz.mvsoftware.mvgarage.data.GarageDatabaseProvider
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -289,6 +290,7 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
 
 @Composable
 internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit,
+    auth: AuthClient, onSyncRequested: () -> Unit,
     onDocuments: () -> Unit, onReminders: () -> Unit, onStats: () -> Unit) {
     val vehicleFlow = remember(id) { vm.observeVehicle(id) }
     val vehicle by vehicleFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -296,6 +298,28 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
     var confirmDelete by remember(id) { mutableStateOf(false) }
     var deleting by remember(id) { mutableStateOf(false) }
     var deleteError by remember(id) { mutableStateOf(false) }
+    var resolveOpen by remember(id) { mutableStateOf(false) }
+    var resolveBusy by remember(id) { mutableStateOf(false) }
+    var resolveError by remember(id) { mutableStateOf("") }
+    val resolveScope=rememberCoroutineScope()
+    fun resolveConflict(keepLocal: Boolean) {
+        resolveBusy=true; resolveError=""
+        resolveScope.launch {
+            try {
+                val current=vehicle ?: throw IllegalStateException("Vozidlo není dostupné.")
+                val server=auth.listRemoteVehicles().firstOrNull {
+                    it.serverId==current.serverId
+                } ?: throw IllegalStateException("Serverové vozidlo nebylo nalezeno.")
+                if (!vm.resolveMetadataConflict(server,keepLocal)) {
+                    throw IllegalStateException("Konflikt nelze vyřešit pro toto vozidlo.")
+                }
+                resolveOpen=false
+                if (keepLocal) onSyncRequested()
+            } catch (e: Exception) {
+                resolveError=e.message ?: "Porovnání serverové verze se nezdařilo."
+            } finally { resolveBusy=false }
+        }
+    }
     BackHandler(onBack = { if (editing) editing = false else onBack() })
 
     Column(
@@ -332,6 +356,17 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
                     Text("Primární vozidlo", color = Color(0xFFE83A32))
                 }
             }
+            if (item.detailsDirty && item.serverId != null) {
+                Text("Místní úpravy čekají na synchronizaci.",
+                    color = Color(0xFFFFC56D),
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { resolveOpen = true },
+                    enabled = item.canInteract,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text("Porovnat a vyřešit změny")
+                }
+            }
+            if (resolveError.isNotBlank()) GarageErrorMessage(resolveError)
             Button(onClick = { editing = true }, enabled = item.canInteract, modifier = Modifier.fillMaxWidth()) {
                 Text("Upravit údaje vozidla")
             }
@@ -381,6 +416,32 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
             }
         )
     }
+    if (resolveOpen) {
+        AlertDialog(
+            onDismissRequest={ if(!resolveBusy) resolveOpen=false },
+            title={Text("Které údaje zachovat?")},
+            text={Text("Server může obsahovat změny z jiného zařízení. " +
+                "„Ponechat místní“ nastaví místní údaje pro bezpečné odeslání. " +
+                "„Přijmout server“ zahodí místní úpravy názvu, SPZ a dalších údajů. " +
+                "Záznamy tankování, servisu a dokumenty se tím nemažou.")},
+            confirmButton={
+                TextButton(enabled=!resolveBusy,onClick={resolveConflict(true)}) {
+                    Text("Ponechat místní")
+                }
+            },
+            dismissButton={
+                Row {
+                    TextButton(enabled=!resolveBusy,onClick={resolveConflict(false)}) {
+                        Text("Přijmout server")
+                    }
+                    TextButton(enabled=!resolveBusy,onClick={resolveOpen=false}) {
+                        Text("Zrušit")
+                    }
+                }
+            }
+        )
+    }
+
 }
 
 @Composable

@@ -4,6 +4,12 @@ import cz.mvsoftware.mvgarage.RemoteEnergySource
 import cz.mvsoftware.mvgarage.RemoteVehicle
 import androidx.room.withTransaction
 
+internal fun metadataMatchesRemote(a: VehicleEntity, r: RemoteVehicle): Boolean =
+    a.name == r.name && a.make == r.make && a.model == r.model &&
+    a.productionYear == r.year && a.vin == r.vin &&
+    a.licensePlate == r.plate && a.odometerKm == r.kilometers &&
+    a.engine == r.engine && a.notes == r.notes
+
 internal fun metadataEqual(a: VehicleEntity, b: VehicleEntity): Boolean =
     a.name == b.name && a.make == b.make && a.model == b.model &&
     a.productionYear == b.productionYear && a.vin == b.vin &&
@@ -21,7 +27,7 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
                         it.syncAccount == null || it.syncAccount == account
                     }
                 val prior = current ?: VehicleEntity(id = v.localId ?: v.serverId, name = v.name)
-                val preserveLocal = prior.detailsDirty
+                val preserveLocal = prior.detailsDirty && !metadataMatchesRemote(prior, v)
                 val fields = if (preserveLocal) prior else prior.copy(
                     name = v.name, make = v.make, model = v.model, productionYear = v.year,
                     vin = v.vin, licensePlate = v.plate,
@@ -33,6 +39,7 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
                 val linked = fields.copy(
                     isPrimary = v.isPrimary, canInteract = v.canInteract,
                     serverId = v.serverId, syncAccount = account,
+                    detailsDirty = preserveLocal,
                     // A server version must not silently erase the expected version
                     // of an already-linked, locally modified record.
                     remoteVersion = if (preserveLocal && current?.serverId != null)
@@ -57,6 +64,30 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
             val unchanged = metadataEqual(current, sent)
             dao.update(current.copy(remoteVersion = serverVersion,
                 detailsDirty = !unchanged))
+        }
+    }
+
+    /** Requires explicit user choice before replacing either side of a conflict. */
+    suspend fun resolveMetadataConflict(
+        account: String, remote: RemoteVehicle, keepLocal: Boolean
+    ): Boolean {
+        if (remote.version < 1L) return false
+        return db.withTransaction {
+            val current = dao.byServerId(remote.serverId, account)
+                ?: return@withTransaction false
+            if (!current.detailsDirty || !current.canInteract ||
+                current.syncAccount != account || !remote.canInteract) return@withTransaction false
+            val fields = if (keepLocal) current else current.copy(
+                name=remote.name, make=remote.make, model=remote.model,
+                productionYear=remote.year, vin=remote.vin,
+                licensePlate=remote.plate,
+                odometerKm=remote.kilometers,
+                engine=remote.engine, notes=remote.notes
+            )
+            dao.update(fields.copy(remoteVersion=remote.version,
+                detailsDirty=keepLocal,
+                isPrimary=remote.isPrimary,canInteract=remote.canInteract))
+            true
         }
     }
 

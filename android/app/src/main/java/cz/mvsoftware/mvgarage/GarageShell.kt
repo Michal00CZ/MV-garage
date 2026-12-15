@@ -417,6 +417,12 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 ) { entry ->
                     val id=entry.arguments?.getString("id").orEmpty()
                     VehicleDetailScreen(vm,id,
+                        auth=auth,
+                        onSyncRequested={
+                            auth.user?.email?.let { account ->
+                                scope.launch { syncAll(account) }
+                            }
+                        },
                         onBack={nav.popBackStack()},
                         onDocuments={nav.navigate("vehicle-documents/$id")},
                         onReminders={nav.navigate("vehicle-reminders/$id")},
