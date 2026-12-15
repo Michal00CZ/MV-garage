@@ -1,7 +1,7 @@
 # MV Garage – Android prototyp
 
 Nativní aplikace v Kotlinu: Jetpack Compose, Navigation Compose, ViewModel,
-Repository, Room (schéma v11), CameraX, Google ML Kit OCR a REST API (FastAPI).
+Repository, Room (schéma v12), CameraX, Google ML Kit OCR a REST API (FastAPI).
 Aplikaci lze používat i bez přihlášení a bez internetu.
 
 ## Spuštění a sestavení
@@ -54,3 +54,32 @@ obrázek z galerie. Fotografie jsou v privátním adresáři aplikace:
 WorkManager upozornění, grafy a statistiky, dokumenty vozidla, rozsáhlejší
 automatické testy Room/migrací/UI a finální kontrola konzistence dokumentace.
 Produkční backend a iOS patří do samostatné rozvojové etapy.
+
+## Nové funkce aktualizace 5–7
+
+- **Dokumenty vozidla**: Garáž → vozidlo → Dokumenty. PDF a obrázky do
+  20 MB se kopírují do privátního úložiště v telefonu. Lze přidat fotografii
+  přes CameraX, otevřít dokument a bezpečně jej smazat. Soubory jsou jen
+  lokální, zatím nemají cloudovou synchronizaci.
+- **Statistiky**: Garáž → vozidlo → Statistiky a náklady; filtry
+  3/12 měsíců/celá historie, grafy měsíčních nákladů a příjmů,
+  rozdělení nákladů a spotřeba z validních cyklů plná–plná.
+- **Připomínky**: Garáž → vozidlo → Servisní připomínky, termín podle
+  data a/nebo tachometru, předstih, opakování a označení splnění.
+  WorkManager provádí kontroly offline při změně nájezdu a přibližně
+  jednou denně. Přesná hodina oznámení není garantována; na Android 13+
+  musí být notifikace povolené.
+- **Editace tankování**: stejný posuvný formulář jako při přidání.
+- **Offline účet**: poslední ověřený profil je uložen šifrovaně se
+  zachovanou relací. Pokud není síť, zobrazí se příslušná lokální data,
+  po opětovném připojení proběhne pokus o synchronizaci.
+  Server umí synchronizovat vozidla, tankování a servis; nepodporované
+  úpravy serverových záznamů, dokumenty a připomínky zůstávají lokální.
+- **Room migrace 11→12** zachová dosavadní záznamy a přidá tabulky
+  vehicle_documents, service_reminders. Pro aktualizaci nemaž data aplikace.
+
+### Manuální regresní kontrola
+
+Ověř zachování stávajících dat, posuvný formulář úpravy tankování,
+PDF a foto dokumentů po restartu, grafy vůči historii, vytváření
+a dokončování připomínek i zobrazení přihlášených vozidel offline.

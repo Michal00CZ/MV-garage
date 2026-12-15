@@ -54,6 +54,28 @@ class AuthClient(context: Context) {
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
     } catch (_: Exception) { prefs.edit().remove("session").apply(); null } }
+    private fun saveOfflineProfile(account: RemoteUser) {
+        val json=JSONObject().put("email",account.email).put("name",account.displayName)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,key())
+        val bytes=cipher.iv+cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
+        prefs.edit().putString("offline_profile",
+            Base64.encodeToString(bytes,Base64.NO_WRAP)).apply()
+    }
+    private fun offlineProfile(): RemoteUser? {
+        val encoded=prefs.getString("offline_profile",null) ?: return null
+        return try {
+            val bytes=Base64.decode(encoded,Base64.NO_WRAP)
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
+            val json=JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
+            RemoteUser(json.getString("email"),json.optString("name"))
+        } catch (_: Exception) { null }
+    }
+    /** Kept encrypted, only readable while a local session token still exists. */
+    fun offlineAccountEmail(): String? =
+        if (token()!=null) offlineProfile()?.email else null
+
     private fun save(token: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -98,11 +120,16 @@ class AuthClient(context: Context) {
     }
     suspend fun restore() {
         val value = token() ?: return
-        try { user = profile(value) }
+        user = offlineProfile()
+        try {
+            val verified=profile(value)
+            user=verified
+            saveOfflineProfile(verified)
+        }
         catch (e: AuthFailure) {
             // Distinguish invalid credentials from temporary offline/server outages.
             if (e.message == "Nesprávné přihlašovací údaje nebo neplatná relace.") {
-                prefs.edit().remove("session").apply()
+                prefs.edit().remove("session").remove("offline_profile").apply()
                 user = null
             }
         } catch (_: Exception) {
@@ -126,6 +153,7 @@ class AuthClient(context: Context) {
         val value = result.getString("access_token")
         val profile = profile(value)
         save(value)
+        saveOfflineProfile(profile)
         user = profile
     }
     suspend fun verify(email: String, code: String) = execute {
@@ -394,8 +422,12 @@ class AuthClient(context: Context) {
     }
 
     suspend fun logout() = execute {
-        token()?.let { call("/auth/logout", bearer = it) }
-        prefs.edit().remove("session").apply()
-        user = null
+        val previous=token()
+        try {
+            previous?.let { call("/auth/logout",bearer=it) }
+        } finally {
+            prefs.edit().remove("session").remove("offline_profile").apply()
+            user=null
+        }
     }
 }

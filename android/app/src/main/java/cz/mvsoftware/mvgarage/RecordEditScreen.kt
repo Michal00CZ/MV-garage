@@ -1,5 +1,10 @@
 package cz.mvsoftware.mvgarage
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,8 +29,13 @@ fun RecordEditScreen(
     when (kind) {
         "FUEL" -> {
             val item = fuels.firstOrNull { it.id == recordId }
-            if (item != null) FuelEditor(vehicleId, vm,
-                initialEnergy = item.energyType, onSaved = onBack, editing = item)
+            if (item != null) Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                FuelEditor(vehicleId, vm,
+                    initialEnergy = item.energyType, onSaved = onBack, editing = item)
+            }
             else Text("Načítání záznamu…")
         }
         "SERVICE" -> {

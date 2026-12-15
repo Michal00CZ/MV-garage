@@ -9,6 +9,12 @@ import cz.mvsoftware.mvgarage.data.RecordSaveResult
 import cz.mvsoftware.mvgarage.data.GarageDatabase
 import cz.mvsoftware.mvgarage.data.OdometerValidator
 import androidx.room.withTransaction
+import android.content.Context
+import android.net.Uri
+import java.io.File
+import cz.mvsoftware.mvgarage.data.VehicleDocumentRepository
+import cz.mvsoftware.mvgarage.data.ServiceReminderRepository
+import cz.mvsoftware.mvgarage.data.ServiceReminder
 import cz.mvsoftware.mvgarage.data.RecordCategoryDao
 import cz.mvsoftware.mvgarage.data.RecordCustomCategory
 import cz.mvsoftware.mvgarage.data.IncomeDao
@@ -34,9 +40,37 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao, private val db: GarageDatabase, private val odometer: OdometerValidator) : ViewModel() {
+class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao, private val db: GarageDatabase, private val odometer: OdometerValidator, private val appContext: Context) : ViewModel() {
     private val activeAccount = MutableStateFlow<String?>(null)
     private val editor = RecordEditorRepository(db, odometer)
+    private val documents = VehicleDocumentRepository(appContext,db)
+    private val reminders = ServiceReminderRepository(db)
+    fun observeDocuments(vehicleId: String) = documents.observe(vehicleId)
+    fun observeReminders(vehicleId: String) = reminders.observe(vehicleId)
+    fun addDocument(vehicleId: String,title: String,category: String,uri: Uri?,photo: File?,
+        onResult:(Boolean)->Unit) {
+        viewModelScope.launch { onResult(documents.add(vehicleId,title,category,uri,photo)) }
+    }
+    fun deleteDocument(vehicleId: String,id: String,onResult:(Boolean)->Unit) {
+        viewModelScope.launch { onResult(documents.delete(vehicleId,id)) }
+    }
+    fun saveReminder(reminder: ServiceReminder,onResult:(Boolean)->Unit) {
+        viewModelScope.launch {
+            val ok=reminders.save(reminder)
+            if (ok) ReminderScheduler.checkNow(appContext)
+            onResult(ok)
+        }
+    }
+    fun completeReminder(vehicleId: String,id: String,onResult:(Boolean)->Unit) {
+        viewModelScope.launch {
+            val ok=reminders.complete(vehicleId,id)
+            if(ok) ReminderScheduler.checkNow(appContext)
+            onResult(ok)
+        }
+    }
+    fun deleteReminder(vehicleId: String,id: String,onResult:(Boolean)->Unit) {
+        viewModelScope.launch { onResult(reminders.delete(vehicleId,id)) }
+    }
     val vehicles = combine(repository.vehicles, activeAccount) { all, account ->
         all.filter { it.syncAccount == null || (account != null && it.syncAccount == account) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -57,22 +91,24 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     fun addFuel(id: String, date: LocalDate, time: LocalTime, km: Long, milliLiters: Long,
         cents: Long, full: Boolean, note: String, onResult: (RecordSaveResult) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
-            onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
+            val result=fuel.add(id,date,time,km,milliLiters,cents,full,note,details)
+            if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext)
+            onResult(result)
         }
     }
     fun updateFuelRecord(entry: FuelEntry, onResult: (RecordSaveResult) -> Unit) {
-        viewModelScope.launch { onResult(editor.updateFuel(entry)) }
+        viewModelScope.launch { val result=editor.updateFuel(entry); if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext); onResult(result) }
     }
     fun updateServiceRecord(event: ServiceEvent, actions: List<ServiceDraftAction>,
         onResult: (RecordSaveResult) -> Unit) {
-        viewModelScope.launch { onResult(editor.updateService(event, actions)) }
+        viewModelScope.launch { val result=editor.updateService(event,actions); if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext); onResult(result) }
     }
     fun updateExpenseRecord(entry: ExpenseEntry, lines: List<Pair<String, Long>>,
         onResult: (RecordSaveResult) -> Unit) {
-        viewModelScope.launch { onResult(editor.updateExpense(entry, lines)) }
+        viewModelScope.launch { val result=editor.updateExpense(entry,lines); if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext); onResult(result) }
     }
     fun updateIncomeRecord(entry: IncomeEntry, onResult: (RecordSaveResult) -> Unit) {
-        viewModelScope.launch { onResult(editor.updateIncome(entry)) }
+        viewModelScope.launch { val result=editor.updateIncome(entry); if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext); onResult(result) }
     }
     fun deleteRecord(vehicleId: String, kind: String, id: String,
         onResult: (RecordSaveResult) -> Unit) {
@@ -130,6 +166,7 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
             } catch (_: Exception) {
                 RecordSaveResult.StorageFailure
             }
+            if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext)
             onResult(result)
         }
     }
@@ -173,6 +210,7 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
             } catch (_: Exception) {
                 RecordSaveResult.StorageFailure
             }
+            if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext)
             onResult(result)
         }
     }
@@ -195,7 +233,9 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
         place: String, note: String, actions: List<ServiceDraftAction>,
         onResult: (RecordSaveResult) -> Unit) {
         viewModelScope.launch {
-            onResult(service.add(id,date,time,km,place,note,activeAccount.value.orEmpty(),actions))
+            val result=service.add(id,date,time,km,place,note,activeAccount.value.orEmpty(),actions)
+            if(result==RecordSaveResult.Saved) ReminderScheduler.checkNow(appContext)
+            onResult(result)
         }
     }
     fun addVehicle(name: String, make: String, model: String, energy: EnergySetup,
@@ -217,13 +257,14 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
             val ok = repository.updateDetails(
                 id, name, make, model, plate, vin, year, engine, fuel, kilometers, notes, photoPath
             )
+            if(ok) ReminderScheduler.checkNow(appContext)
             onResult(ok)
         }
     }
 }
 
-class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao, private val db: GarageDatabase, private val odometer: OdometerValidator) : ViewModelProvider.Factory {
+class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao, private val db: GarageDatabase, private val odometer: OdometerValidator, private val appContext: Context) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        GarageViewModel(repository, fuel, service, expense, income, categories, db, odometer) as T
+        GarageViewModel(repository, fuel, service, expense, income, categories, db, odometer, appContext) as T
 }

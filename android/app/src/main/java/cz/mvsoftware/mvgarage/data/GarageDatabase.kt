@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [VehicleEntity::class, FuelEntry::class, ServiceEvent::class, ServiceAction::class, ServicePart::class, ServiceCustomAction::class, ExpenseEntry::class, ExpenseLine::class, IncomeEntry::class, RecordCustomCategory::class], version = GarageDatabase.SCHEMA_VERSION, exportSchema = false)
+@Database(entities = [VehicleEntity::class, FuelEntry::class, ServiceEvent::class, ServiceAction::class, ServicePart::class, ServiceCustomAction::class, ExpenseEntry::class, ExpenseLine::class, IncomeEntry::class, RecordCustomCategory::class, VehicleDocument::class, ServiceReminder::class], version = GarageDatabase.SCHEMA_VERSION, exportSchema = false)
 abstract class GarageDatabase : RoomDatabase() {
     abstract fun vehicleDao(): VehicleDao
     abstract fun fuelDao(): FuelDao
@@ -14,9 +14,11 @@ abstract class GarageDatabase : RoomDatabase() {
     abstract fun incomeDao(): IncomeDao
     abstract fun recordCategoryDao(): RecordCategoryDao
     abstract fun odometerDao(): OdometerDao
+    abstract fun documentDao(): VehicleDocumentDao
+    abstract fun reminderDao(): ServiceReminderDao
 
     companion object {
-        const val SCHEMA_VERSION = 11
+        const val SCHEMA_VERSION = 12
 
         /** Complete ordered chain for opening pre-existing installations. */
         val ALL_MIGRATIONS by lazy {
@@ -24,8 +26,34 @@ abstract class GarageDatabase : RoomDatabase() {
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                 MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                 MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
-                MIGRATION_10_11
+                MIGRATION_10_11, MIGRATION_11_12
             )
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE IF NOT EXISTS vehicle_documents (
+                    id TEXT NOT NULL PRIMARY KEY, vehicleId TEXT NOT NULL,
+                    title TEXT NOT NULL, category TEXT NOT NULL,
+                    filePath TEXT NOT NULL, originalName TEXT NOT NULL,
+                    mimeType TEXT NOT NULL, byteSize INTEGER NOT NULL,
+                    createdAt INTEGER NOT NULL,
+                    FOREIGN KEY(vehicleId) REFERENCES vehicles(id)
+                    ON UPDATE NO ACTION ON DELETE CASCADE
+                )""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_vehicle_documents_vehicleId ON vehicle_documents(vehicleId)")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS service_reminders (
+                    id TEXT NOT NULL PRIMARY KEY, vehicleId TEXT NOT NULL,
+                    title TEXT NOT NULL, category TEXT NOT NULL,
+                    dueAt INTEGER, dueOdometerKm INTEGER, repeatMonths INTEGER,
+                    repeatKm INTEGER, remindDaysBefore INTEGER NOT NULL,
+                    remindKmBefore INTEGER NOT NULL, status TEXT NOT NULL,
+                    lastNotificationKey TEXT NOT NULL, createdAt INTEGER NOT NULL,
+                    FOREIGN KEY(vehicleId) REFERENCES vehicles(id)
+                    ON UPDATE NO ACTION ON DELETE CASCADE
+                )""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_service_reminders_vehicleId ON service_reminders(vehicleId)")
+            }
         }
 
         val MIGRATION_10_11 = object : Migration(10, 11) {

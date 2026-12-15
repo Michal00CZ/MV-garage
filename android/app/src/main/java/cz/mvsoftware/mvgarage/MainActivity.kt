@@ -29,6 +29,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.room.Room
 import cz.mvsoftware.mvgarage.data.GarageDatabase
+import cz.mvsoftware.mvgarage.data.GarageDatabaseProvider
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
 
@@ -36,15 +37,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        val db = Room.databaseBuilder(applicationContext, GarageDatabase::class.java, "mvgarage.db")
-            .addMigrations(*GarageDatabase.ALL_MIGRATIONS)
-            .build()
+        val db = GarageDatabaseProvider.open(applicationContext)
+        ReminderScheduler.register(applicationContext)
         val odometer = cz.mvsoftware.mvgarage.data.OdometerValidator(db.odometerDao())
         val factory = GarageViewModelFactory(
             VehicleRepository(db, db.vehicleDao()),
             FuelRepository(db, db.fuelDao(), db.vehicleDao(), odometer),
             cz.mvsoftware.mvgarage.data.ServiceRepository(db, db.serviceDao(), db.vehicleDao(), odometer),
-            db.expenseDao(), db.incomeDao(), db.recordCategoryDao(), db, odometer
+            db.expenseDao(), db.incomeDao(), db.recordCategoryDao(), db, odometer, applicationContext
         )
         val auth = AuthClient(applicationContext)
         setContent {
@@ -277,7 +277,8 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
 }
 
 @Composable
-internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit) {
+internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit,
+    onDocuments: () -> Unit, onReminders: () -> Unit, onStats: () -> Unit) {
     val vehicleFlow = remember(id) { vm.observeVehicle(id) }
     val vehicle by vehicleFlow.collectAsStateWithLifecycle(initialValue = null)
     var editing by remember(id) { mutableStateOf(false) }
@@ -322,6 +323,15 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
             }
             Button(onClick = { editing = true }, enabled = item.canInteract, modifier = Modifier.fillMaxWidth()) {
                 Text("Upravit údaje vozidla")
+            }
+            Button(onClick=onDocuments,enabled=item.canInteract,modifier=Modifier.fillMaxWidth()) {
+                Text("Dokumenty vozidla")
+            }
+            Button(onClick=onReminders,enabled=item.canInteract,modifier=Modifier.fillMaxWidth()) {
+                Text("Servisní připomínky")
+            }
+            Button(onClick=onStats,enabled=item.canInteract,modifier=Modifier.fillMaxWidth()) {
+                Text("Statistiky a náklady")
             }
             if (item.canInteract && item.serverId == null) {
                 OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {

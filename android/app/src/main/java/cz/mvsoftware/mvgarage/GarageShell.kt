@@ -1,6 +1,10 @@
 package cz.mvsoftware.mvgarage
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import android.net.ConnectivityManager
+import android.net.Network
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -42,6 +46,20 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     val vehicles by vm.vehicles.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var onlineEpoch by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val manager=context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback=object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch { onlineEpoch++ }
+            }
+        }
+        val registered=runCatching { manager.registerDefaultNetworkCallback(callback) }.isSuccess
+        onDispose {
+            if(registered) runCatching { manager.unregisterNetworkCallback(callback) }
+        }
+    }
     var mergeChoices by remember { mutableStateOf<List<RemoteVehicle>?>(null) }
     var syncError by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
@@ -96,7 +114,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         vm.acceptServiceRemote(downloaded, active)
     }
 
-    LaunchedEffect(auth.user?.email) {
+    LaunchedEffect(auth.user?.email, onlineEpoch) {
         val account = auth.user?.email
         if (account != null) vm.claimGuestServiceActions(account)
         vm.setVisibleAccount(account)
@@ -250,7 +268,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     Scaffold(
         containerColor = Color(0xFF080808),
         topBar = {
-            if (!route.startsWith("vehicle/")) {
+            if (!route.startsWith("vehicle/") && !route.startsWith("vehicle-")) {
                 ActiveVehicleBar(
                     vehicles = vehicles,
                     selectedId = if (route.startsWith("record-detail/") || route.startsWith("record-edit/")) {
@@ -270,7 +288,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         bottomBar = {
             NavigationDock(
                 selected = when {
-                    route.startsWith("vehicle/") -> "garage"
+                    route.startsWith("vehicle/") || route.startsWith("vehicle-") -> "garage"
                     route == "profile" -> "more"
                     route.startsWith("fuel/") || route.startsWith("service/") ||
                          route.startsWith("expense/") || route.startsWith("income/") ||
@@ -345,7 +363,34 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                     "vehicle/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
                 ) { entry ->
-                    VehicleDetailScreen(vm, entry.arguments?.getString("id").orEmpty()) {
+                    val id=entry.arguments?.getString("id").orEmpty()
+                    VehicleDetailScreen(vm,id,
+                        onBack={nav.popBackStack()},
+                        onDocuments={nav.navigate("vehicle-documents/$id")},
+                        onReminders={nav.navigate("vehicle-reminders/$id")},
+                        onStats={nav.navigate("vehicle-statistics/$id")})
+                }
+                composable(
+                    "vehicle-documents/{id}",
+                    arguments=listOf(navArgument("id"){type=NavType.StringType})
+                ) { entry ->
+                    VehicleDocumentsScreen(vm,entry.arguments?.getString("id").orEmpty()) {
+                        nav.popBackStack()
+                    }
+                }
+                composable(
+                    "vehicle-reminders/{id}",
+                    arguments=listOf(navArgument("id"){type=NavType.StringType})
+                ) { entry ->
+                    VehicleRemindersScreen(vm,entry.arguments?.getString("id").orEmpty()) {
+                        nav.popBackStack()
+                    }
+                }
+                composable(
+                    "vehicle-statistics/{id}",
+                    arguments=listOf(navArgument("id"){type=NavType.StringType})
+                ) { entry ->
+                    VehicleStatisticsScreen(vm,entry.arguments?.getString("id").orEmpty()) {
                         nav.popBackStack()
                     }
                 }

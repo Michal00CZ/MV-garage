@@ -91,8 +91,9 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
                 .filter { it.vehicleId == id }
                 .map { it.receiptUri }
                 .filter { it.isNotBlank() }
+            val documentPaths = db.documentDao().byVehicle(id).map { it.filePath }
             if (dao.deleteById(id) != 1) return@withTransaction false
-            imagesToDelete = receiptPaths + current.photoPath
+            imagesToDelete = receiptPaths + documentPaths + current.photoPath
             if (current.isPrimary) {
                 dao.all().filter {
                     it.serverId == null && (it.syncAccount == null || it.syncAccount == account)
