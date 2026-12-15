@@ -52,7 +52,7 @@ def test_registration_accepts_unicode_display_names():
     from app.main import RegisterInput
     full_name = "Žluťoučký kůň – Příliš žluťoučký"
     form = RegisterInput(
-        email="unicode@example.invalid",
+        email="unicode@example.com",
         password="a-strong-password-123",
         display_name=full_name,
     )
