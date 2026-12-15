@@ -13,6 +13,5 @@ import androidx.compose.ui.text.intl.LocaleList
 internal val CzechTextKeyboardOptions = KeyboardOptions(
     keyboardType = KeyboardType.Text,
     capitalization = KeyboardCapitalization.Sentences,
-    autoCorrectEnabled = true,
     hintLocales = LocaleList("cs-CZ")
 )
