@@ -22,7 +22,8 @@ data class RemoteVehicle(
     val serverId: String, val localId: String?, val name: String, val make: String,
     val model: String, val year: Int?, val vin: String, val plate: String,
     val kilometers: Long, val engine: String, val fuel: String, val notes: String,
-    val isPrimary: Boolean, val canInteract: Boolean
+    val isPrimary: Boolean, val canInteract: Boolean,
+    val version: Long = 0L
 )
 data class RemoteEnergySource(
     val vehicleId: String, val slot: Int, val energyType: String,
@@ -162,6 +163,24 @@ class AuthClient(context: Context) {
     suspend fun login(email: String, password: String) = execute {
         establish(call("/auth/login", JSONObject().put("email", email.trim()).put("password", password)))
     }
+    suspend fun updateRemoteMetadata(vehicle: VehicleEntity): Long {
+        val serverId = vehicle.serverId ?: throw AuthFailure("Vozidlo není synchronizované.")
+        if (vehicle.remoteVersion < 1L) throw AuthFailure(
+            "Nelze bezpečně odeslat změnu vozidla bez známé verze serveru. " +
+                "Místní úprava je zachována.")
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val payload = JSONObject()
+            .put("expected_version", vehicle.remoteVersion)
+            .put("name", vehicle.name).put("make", vehicle.make)
+            .put("model", vehicle.model)
+            .put("model_year", vehicle.productionYear ?: JSONObject.NULL)
+            .put("vin", vehicle.vin).put("registration_plate", vehicle.licensePlate)
+            .put("odometer_km", vehicle.odometerKm).put("engine", vehicle.engine)
+            .put("notes", vehicle.notes)
+        // Android HttpURLConnection handles POST reliably on all supported API levels.
+        return call("/vehicles/$serverId/metadata", payload, bearer).getLong("version")
+    }
+
     suspend fun listRemoteVehicles(): List<RemoteVehicle> {
         val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
         val items = call("/vehicles", bearer = bearer).getJSONArray("vehicles")
@@ -177,7 +196,8 @@ class AuthClient(context: Context) {
                 kilometers = v.optLong("odometer_km"), engine = v.optString("engine"),
                 fuel = v.optString("fuel_type"), notes = v.optString("notes"),
                 isPrimary = v.optBoolean("is_primary"),
-                canInteract = v.optBoolean("owner_can_interact")
+                canInteract = v.optBoolean("owner_can_interact"),
+                version = v.optLong("version")
             )
         }
     }

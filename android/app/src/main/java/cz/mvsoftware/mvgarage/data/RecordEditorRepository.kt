@@ -27,7 +27,8 @@ class RecordEditorRepository(
     private suspend fun updateVehicleOdometer(vehicleId: String, km: Long?) {
         val vehicle = db.vehicleDao().getById(vehicleId) ?: return
         if (km != null && km > vehicle.odometerKm) {
-            db.vehicleDao().update(vehicle.copy(odometerKm = km))
+            db.vehicleDao().update(vehicle.copy(odometerKm = km,
+                detailsDirty = vehicle.detailsDirty || vehicle.serverId != null))
         }
     }
 

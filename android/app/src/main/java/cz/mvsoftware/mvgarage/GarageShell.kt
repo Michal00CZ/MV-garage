@@ -169,8 +169,8 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                         errors += "$label: " + (e.message ?: "neznámá chyba")
                     }
                 }
-                attempt("Údaje vozidla") {
-                    for (vehicle in vm.pendingMetadata(account)) {
+                for (vehicle in vm.pendingMetadata(account)) {
+                    attempt("Vozidlo: " + vehicle.name) {
                         val serverVersion = auth.updateRemoteMetadata(vehicle)
                         vm.metadataSynced(vehicle, serverVersion)
                     }

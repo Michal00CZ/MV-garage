@@ -160,7 +160,8 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
                         category = category, amountCents = amountCents, source = source.trim(),
                         note = note.trim()))
                     if (km != null && km > vehicle.odometerKm) {
-                        db.vehicleDao().update(vehicle.copy(odometerKm = km))
+                        db.vehicleDao().update(vehicle.copy(odometerKm = km,
+                            detailsDirty = vehicle.detailsDirty || vehicle.serverId != null))
                     }
                     RecordSaveResult.Saved
                 }
@@ -204,7 +205,8 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
                             amountCents = line.second, position = index)
                     })
                     if (km != null && km > vehicle.odometerKm) {
-                        db.vehicleDao().update(vehicle.copy(odometerKm = km))
+                        db.vehicleDao().update(vehicle.copy(odometerKm = km,
+                            detailsDirty = vehicle.detailsDirty || vehicle.serverId != null))
                     }
                     RecordSaveResult.Saved
                 }

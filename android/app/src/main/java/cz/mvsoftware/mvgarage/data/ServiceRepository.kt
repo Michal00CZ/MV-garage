@@ -85,7 +85,9 @@ class ServiceRepository(
                             amount = part.amount.trim(), priceCents = part.priceCents, position = pos)
                     })
                 }
-                if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(odometerKm = km))
+                if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(
+                    odometerKm = km,
+                    detailsDirty = vehicle.detailsDirty || vehicle.serverId != null))
                 RecordSaveResult.Saved
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

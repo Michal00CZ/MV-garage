@@ -24,8 +24,11 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
                 val preserveLocal = prior.detailsDirty
                 val fields = if (preserveLocal) prior else prior.copy(
                     name = v.name, make = v.make, model = v.model, productionYear = v.year,
-                    vin = v.vin, licensePlate = v.plate, odometerKm = v.kilometers,
-                    engine = v.engine, fuelType = v.fuel, notes = v.notes
+                    vin = v.vin, licensePlate = v.plate,
+                    odometerKm = maxOf(prior.odometerKm, v.kilometers),
+                    engine = v.engine,
+                    fuelType = if (prior.energyDirty) prior.fuelType else v.fuel,
+                    notes = v.notes
                 )
                 val linked = fields.copy(
                     isPrimary = v.isPrimary, canInteract = v.canInteract,

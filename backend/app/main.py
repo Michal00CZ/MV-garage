@@ -580,6 +580,7 @@ def vehicle_metadata_matches(row: dict, data: VehicleMetadataUpdate) -> bool:
 
 
 @app.patch("/vehicles/{vehicle_id}")
+@app.post("/vehicles/{vehicle_id}/metadata")
 def update_vehicle_metadata(
     vehicle_id: UUID, data: VehicleMetadataUpdate,
     user: dict = Depends(require_user)

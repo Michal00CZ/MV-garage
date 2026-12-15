@@ -89,7 +89,7 @@ a dokončování připomínek i zobrazení přihlášených vozidel offline.
 - Room 12→13 přidává `detailsDirty` a `remoteVersion`. Změny údajů
   již synchronizovaného vozidla se ukládají do telefonu a nepřepisují se při
   stahování serverového seznamu. Nahrávají se přes autorizovaný verzovaný
-  endpoint `PATCH /vehicles/{id}`; chybná nebo konfliktní verze končí HTTP 409,
+  endpoint `POST /vehicles/{id}/metadata`; chybná nebo konfliktní verze končí HTTP 409,
   **místní změny se neztrácejí**. Úprava z jiného zařízení může vyžadovat ruční
   řešení konfliktu. Nový endpoint musí být nejprve nasazen na backend.
 - Jediný mutex serializuje synchronizaci při startu, návratu sítě, návratu

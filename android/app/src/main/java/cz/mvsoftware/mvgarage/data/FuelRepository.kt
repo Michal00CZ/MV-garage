@@ -46,7 +46,9 @@ class FuelRepository(
                     levelBefore = details.levelBefore, levelAfter = details.levelAfter,
                     durationMinutes = details.durationMinutes, place = details.place,
                     paymentMethod = details.paymentMethod, receiptUri = details.receiptUri))
-                if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(odometerKm = km))
+                if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(
+                    odometerKm = km,
+                    detailsDirty = vehicle.detailsDirty || vehicle.serverId != null))
                 RecordSaveResult.Saved
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

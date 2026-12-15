@@ -45,7 +45,7 @@ může spustit instrumentační testy na Android emulátoru v GitHub Actions.
 
 ## Známé limity
 
-- Backendový `PATCH /vehicles/{id}` musí být nasazen dřív než bude
+- Backendový `POST /vehicles/{id}/metadata` musí být nasazen dřív než bude
   synchronizace offline změn metadat úspěšná na produkci.
 - Online konflikt je chráněn před tichým přepsáním, ale zatím nemá
   interaktivní sloučení; uživatelská změna zůstává lokálně.
