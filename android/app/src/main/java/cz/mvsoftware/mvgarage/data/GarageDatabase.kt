@@ -13,6 +13,7 @@ abstract class GarageDatabase : RoomDatabase() {
     abstract fun expenseDao(): ExpenseDao
     abstract fun incomeDao(): IncomeDao
     abstract fun recordCategoryDao(): RecordCategoryDao
+    abstract fun odometerDao(): OdometerDao
 
     companion object {
         val MIGRATION_9_10 = object : Migration(9, 10) {

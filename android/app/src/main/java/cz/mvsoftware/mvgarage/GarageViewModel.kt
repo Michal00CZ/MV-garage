@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
-import cz.mvsoftware.mvgarage.data.FuelSaveResult
+import cz.mvsoftware.mvgarage.data.RecordSaveResult
+import cz.mvsoftware.mvgarage.data.GarageDatabase
+import cz.mvsoftware.mvgarage.data.OdometerValidator
+import androidx.room.withTransaction
 import cz.mvsoftware.mvgarage.data.RecordCategoryDao
 import cz.mvsoftware.mvgarage.data.RecordCustomCategory
 import cz.mvsoftware.mvgarage.data.IncomeDao
@@ -27,7 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao) : ViewModel() {
+class GarageViewModel(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao, private val db: GarageDatabase, private val odometer: OdometerValidator) : ViewModel() {
     private val activeAccount = MutableStateFlow<String?>(null)
     val vehicles = combine(repository.vehicles, activeAccount) { all, account ->
         all.filter { it.syncAccount == null || (account != null && it.syncAccount == account) }
@@ -47,7 +50,7 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     suspend fun attachFuelReceipt(id: String, path: String) = fuel.restoreReceipt(id, path)
     suspend fun acceptFuelRemote(entries: List<FuelEntry>) = fuel.acceptRemote(entries)
     fun addFuel(id: String, date: LocalDate, time: LocalTime, km: Long, milliLiters: Long,
-        cents: Long, full: Boolean, note: String, onResult: (FuelSaveResult) -> Unit, details: FuelDetails = FuelDetails()) {
+        cents: Long, full: Boolean, note: String, onResult: (RecordSaveResult) -> Unit, details: FuelDetails = FuelDetails()) {
         viewModelScope.launch {
             onResult(fuel.add(id, date, time, km, milliLiters, cents, full, note, details))
         }
@@ -72,59 +75,77 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     fun addIncome(
         vehicleId: String, date: LocalDate, time: LocalTime, km: Long?,
         category: String, amountCents: Long, source: String, note: String,
-        onResult: (Boolean) -> Unit
+        onResult: (RecordSaveResult) -> Unit
     ) {
         viewModelScope.launch {
-            try {
-                val allowed = repository.snapshot().any {
-                    it.id == vehicleId && it.canInteract
-                }
-                if (!allowed || category.isBlank() || amountCents <= 0L ||
-                    (km != null && km < 0)) {
-                    onResult(false)
-                } else {
-                    income.insert(IncomeEntry(
-                        vehicleId = vehicleId,
-                        occurredAt = date.atTime(time).atZone(java.time.ZoneId.systemDefault())
-                            .toInstant().toEpochMilli(),
-                        odometerKm = km, category = category,
-                        amountCents = amountCents, source = source.trim(), note = note.trim()
-                    ))
-                    onResult(true)
-                }
-            } catch (_: Exception) {
-                onResult(false)
+            if (category.isBlank() || amountCents <= 0L || km != null && km < 0) {
+                onResult(RecordSaveResult.InvalidValues)
+                return@launch
             }
+            val at = date.atTime(time).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val result = try {
+                db.withTransaction {
+                    val vehicle = db.vehicleDao().getById(vehicleId)
+                        ?: return@withTransaction RecordSaveResult.VehicleUnavailable
+                    if (!vehicle.canInteract) return@withTransaction RecordSaveResult.VehicleUnavailable
+                    odometer.check(vehicleId, at, km)?.let { return@withTransaction it }
+                    income.insert(IncomeEntry(vehicleId = vehicleId, occurredAt = at, odometerKm = km,
+                        category = category, amountCents = amountCents, source = source.trim(),
+                        note = note.trim()))
+                    if (km != null && km > vehicle.odometerKm) {
+                        db.vehicleDao().update(vehicle.copy(odometerKm = km))
+                    }
+                    RecordSaveResult.Saved
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                RecordSaveResult.StorageFailure
+            }
+            onResult(result)
         }
     }
+
     fun observeExpenses(vehicleId: String) = expense.observeWithLines(vehicleId)
     fun addExpense(vehicleId: String, date: LocalDate, time: LocalTime, km: Long?,
         lines: List<Pair<String, Long>>, place: String, driver: String, note: String,
-        onResult: (Boolean) -> Unit) {
+        onResult: (RecordSaveResult) -> Unit) {
         viewModelScope.launch {
-            val allowed = repository.snapshot().any { it.id == vehicleId && it.canInteract }
             val valid = lines.isNotEmpty() && lines.all {
                 it.first.isNotBlank() && it.second >= 0
             }
             val total = runCatching {
                 lines.fold(0L) { sum, line -> Math.addExact(sum, line.second) }
             }.getOrNull()
-            if (!allowed || !valid || total == null || km != null && km < 0) {
-                onResult(false)
-            } else {
-                val occurredAt = date.atTime(time).atZone(java.time.ZoneId.systemDefault())
-                    .toInstant().toEpochMilli()
-                val entry = ExpenseEntry(
-                    vehicleId = vehicleId, occurredAt = occurredAt, odometerKm = km,
-                    category = lines.joinToString(", ") { it.first },
-                    amountCents = total, place = place.trim(), driver = driver.trim(), note = note.trim()
-                )
-                expense.insertGrouped(entry, lines.mapIndexed { index, line ->
-                    ExpenseLine(expenseId = entry.id, category = line.first,
-                        amountCents = line.second, position = index)
-                })
-                onResult(true)
+            if (!valid || total == null || km != null && km < 0) {
+                onResult(RecordSaveResult.InvalidValues)
+                return@launch
             }
+            val at = date.atTime(time).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val result = try {
+                db.withTransaction {
+                    val vehicle = db.vehicleDao().getById(vehicleId)
+                        ?: return@withTransaction RecordSaveResult.VehicleUnavailable
+                    if (!vehicle.canInteract) return@withTransaction RecordSaveResult.VehicleUnavailable
+                    odometer.check(vehicleId, at, km)?.let { return@withTransaction it }
+                    val entry = ExpenseEntry(vehicleId = vehicleId, occurredAt = at, odometerKm = km,
+                        category = lines.joinToString(", ") { it.first }, amountCents = total,
+                        place = place.trim(), driver = driver.trim(), note = note.trim())
+                    expense.insertGrouped(entry, lines.mapIndexed { index, line ->
+                        ExpenseLine(expenseId = entry.id, category = line.first,
+                            amountCents = line.second, position = index)
+                    })
+                    if (km != null && km > vehicle.odometerKm) {
+                        db.vehicleDao().update(vehicle.copy(odometerKm = km))
+                    }
+                    RecordSaveResult.Saved
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                RecordSaveResult.StorageFailure
+            }
+            onResult(result)
         }
     }
     fun observeServices(vehicleId: String) = service.observe(vehicleId)
@@ -144,7 +165,7 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     }
     fun addService(id: String, date: LocalDate, time: LocalTime, km: Long,
         place: String, note: String, actions: List<ServiceDraftAction>,
-        onResult: (Boolean) -> Unit) {
+        onResult: (RecordSaveResult) -> Unit) {
         viewModelScope.launch {
             onResult(service.add(id,date,time,km,place,note,activeAccount.value.orEmpty(),actions))
         }
@@ -173,8 +194,8 @@ class GarageViewModel(private val repository: VehicleRepository, private val fue
     }
 }
 
-class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao) : ViewModelProvider.Factory {
+class GarageViewModelFactory(private val repository: VehicleRepository, private val fuel: FuelRepository, private val service: ServiceRepository, private val expense: ExpenseDao, private val income: IncomeDao, private val categories: RecordCategoryDao, private val db: GarageDatabase, private val odometer: OdometerValidator) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        GarageViewModel(repository, fuel, service, expense, income, categories) as T
+        GarageViewModel(repository, fuel, service, expense, income, categories, db, odometer) as T
 }

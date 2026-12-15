@@ -8,7 +8,8 @@ import java.time.ZoneId
 class ServiceRepository(
     private val db: GarageDatabase,
     private val dao: ServiceDao,
-    private val vehicles: VehicleDao
+    private val vehicles: VehicleDao,
+    private val odometer: OdometerValidator
 ) {
     fun observe(id: String) = dao.observe(id)
     suspend fun snapshot(): List<ServiceWithActions> {
@@ -56,28 +57,41 @@ class ServiceRepository(
         return true
     }
     suspend fun add(vehicleId: String, date: LocalDate, time: LocalTime, km: Long,
-        place: String, note: String, account: String, actions: List<ServiceDraftAction>): Boolean {
-        val vehicle = vehicles.getById(vehicleId) ?: return false
-        if (!vehicle.canInteract || km < 0 || actions.isEmpty() ||
+        place: String, note: String, account: String, actions: List<ServiceDraftAction>
+    ): RecordSaveResult {
+        if (km < 0 || actions.isEmpty() ||
             actions.any { it.name.isBlank() || it.name.length > 120 ||
                 it.priceCents != null && it.priceCents < 0 ||
-                it.parts.any { part -> part.label.isBlank() || part.priceCents != null && part.priceCents < 0 } }) return false
-        val at = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        db.withTransaction {
-            val event = ServiceEvent(vehicleId = vehicleId, performedAt = at,
-                odometerKm = km, place = place.trim(), note = note.trim(), ownerAccount = account)
-            dao.insertEvent(event)
-            actions.forEachIndexed { index, draft ->
-                val action = ServiceAction(eventId = event.id, catalogName = draft.name,
-                    finalPriceCents = draft.priceCents, manualPrice = draft.manual, position = index)
-                dao.insertActions(listOf(action))
-                dao.insertParts(draft.parts.mapIndexed { pos, part ->
-                    ServicePart(actionId = action.id, label = part.label.trim(),
-                        amount = part.amount.trim(), priceCents = part.priceCents, position = pos)
-                })
-            }
-            if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(odometerKm = km))
+                it.parts.any { part -> part.label.isBlank() ||
+                    part.priceCents != null && part.priceCents < 0 } }) {
+            return RecordSaveResult.InvalidValues
         }
-        return true
+        val at = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        return try {
+            db.withTransaction {
+                val vehicle = vehicles.getById(vehicleId)
+                    ?: return@withTransaction RecordSaveResult.VehicleUnavailable
+                if (!vehicle.canInteract) return@withTransaction RecordSaveResult.VehicleUnavailable
+                odometer.check(vehicleId, at, km)?.let { return@withTransaction it }
+                val event = ServiceEvent(vehicleId = vehicleId, performedAt = at,
+                    odometerKm = km, place = place.trim(), note = note.trim(), ownerAccount = account)
+                dao.insertEvent(event)
+                actions.forEachIndexed { index, draft ->
+                    val action = ServiceAction(eventId = event.id, catalogName = draft.name,
+                        finalPriceCents = draft.priceCents, manualPrice = draft.manual, position = index)
+                    dao.insertActions(listOf(action))
+                    dao.insertParts(draft.parts.mapIndexed { pos, part ->
+                        ServicePart(actionId = action.id, label = part.label.trim(),
+                            amount = part.amount.trim(), priceCents = part.priceCents, position = pos)
+                    })
+                }
+                if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(odometerKm = km))
+                RecordSaveResult.Saved
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            RecordSaveResult.StorageFailure
+        }
     }
 }

@@ -154,9 +154,10 @@ fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit)
                 error = ""
                 vm.addExpense(vehicleId, d, t, odo,
                     lines.mapIndexed { index, item -> item.category to requireNotNull(parsed[index]) },
-                    place, driver, note) { ok ->
+                    place, driver, note) { result ->
                     saving = false
-                    if (ok) onBack() else error = "Výdaj se nepodařilo uložit."
+                    if (result == cz.mvsoftware.mvgarage.data.RecordSaveResult.Saved) onBack()
+                    else error = recordSaveMessage(result, odo, "Výdaj se nepodařilo uložit.")
                 }
             }
         }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Ukládám…" else "Uložit výdaj") }

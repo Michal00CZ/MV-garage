@@ -253,10 +253,14 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
             if (!route.startsWith("vehicle/")) {
                 ActiveVehicleBar(
                     vehicles = vehicles,
-                    selectedId = if ((route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/"))) {
-                        backStack?.arguments?.getString("id")
-                    } else selectedVehicle?.id,
-                    selectorEnabled = !(route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/")),
+                    selectedId = if (route.startsWith("record-detail/")) {
+                         backStack?.arguments?.getString("vehicleId")
+                     } else if (route.startsWith("fuel/") || route.startsWith("service/") ||
+                         route.startsWith("expense/") || route.startsWith("income/")) {
+                         backStack?.arguments?.getString("id")
+                     } else selectedVehicle?.id,
+                    selectorEnabled = !(route.startsWith("record-detail/") || route.startsWith("fuel/") ||
+                         route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/")),
                     onSelect = { selectedVehicleId = it },
                     onGarage = { openTab("garage") },
                     onFilter = if (route == "records") ({ filtersOpen = true }) else null
@@ -268,7 +272,9 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 selected = when {
                     route.startsWith("vehicle/") -> "garage"
                     route == "profile" -> "more"
-                    route.startsWith("fuel/") || route.startsWith("service/") || route.startsWith("expense/") || route.startsWith("income/") -> "records"
+                    route.startsWith("fuel/") || route.startsWith("service/") ||
+                         route.startsWith("expense/") || route.startsWith("income/") ||
+                         route.startsWith("record-detail/") -> "records"
                     else -> route
                 },
                 onTab = ::openTab,
@@ -291,9 +297,30 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
                 }
                 composable("records") {
                     RecordsTimeline(vm, selectedVehicle?.id, selectedVehicle?.name,
-                        recordFilter, filtersOpen, { recordFilter = it }, { filtersOpen = false })
+                        recordFilter, filtersOpen, { recordFilter = it }, { filtersOpen = false },
+                         onOpenRecord = { kind, id ->
+                             selectedVehicle?.let { vehicle ->
+                                 nav.navigate("record-detail/" + vehicle.id + "/" + kind + "/" + id)
+                             }
+                         })
                 }
-                composable("more") { MorePage(auth, onProfile = { nav.navigate("profile") }) }
+                composable(
+                     "record-detail/{vehicleId}/{kind}/{recordId}",
+                     arguments = listOf(
+                         navArgument("vehicleId") { type = NavType.StringType },
+                         navArgument("kind") { type = NavType.StringType },
+                         navArgument("recordId") { type = NavType.StringType }
+                     )
+                 ) { entry ->
+                     RecordDetailScreen(
+                         vm,
+                         entry.arguments?.getString("vehicleId").orEmpty(),
+                         entry.arguments?.getString("kind").orEmpty(),
+                         entry.arguments?.getString("recordId").orEmpty(),
+                         onBack = { nav.popBackStack() }
+                     )
+                 }
+                 composable("more") { MorePage(auth, onProfile = { nav.navigate("profile") }) }
                 composable("profile") { AccountProfilePage(vm, auth, onBack = { nav.popBackStack() }, onAuth = { nav.navigate("auth") }) }
                 composable("auth") { AuthPage(auth, onBack = { nav.popBackStack() }) }
                 composable(

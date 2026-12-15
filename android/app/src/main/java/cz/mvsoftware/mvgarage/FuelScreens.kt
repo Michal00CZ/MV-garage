@@ -18,7 +18,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import cz.mvsoftware.mvgarage.data.FuelDetails
-import cz.mvsoftware.mvgarage.data.FuelSaveResult
+import cz.mvsoftware.mvgarage.data.RecordSaveResult
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.IconButton
@@ -493,16 +493,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         error = ""
         vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p, full && !electric && !skipLevels && levels.endInclusive >= 100f, note, { result ->
             saving = false
-            error = when (result) {
-                FuelSaveResult.Saved -> ""
-                FuelSaveResult.InvalidValues -> "Zkontroluj množství paliva, cenu a stav tachometru."
-                FuelSaveResult.VehicleUnavailable -> "Do tohoto vozidla nyní nelze přidávat záznamy."
-                is FuelSaveResult.BelowPrevious ->
-                    "Zadaný stav tachometru $k km je nižší než předchozí tankování (${result.previousKm} km)."
-                is FuelSaveResult.AboveNext ->
-                    "Zadaný stav tachometru $k km je vyšší než následující tankování (${result.nextKm} km)."
-            }
-            if (result == FuelSaveResult.Saved) onSaved()
+            error = recordSaveMessage(result, k, "Tankování se nepodařilo uložit.")
+            if (result == RecordSaveResult.Saved) onSaved()
         }, FuelDetails(energyType = chosen, fuelGrade = grade, premiumFuel = premium,
             fuelBrand = brand, isFree = free,
             levelBefore = if (!skipLevels) levels.start.toInt() else null,

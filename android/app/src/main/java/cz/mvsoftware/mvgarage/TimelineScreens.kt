@@ -1,6 +1,7 @@
 package cz.mvsoftware.mvgarage
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +34,7 @@ private fun formatPrice(value:Long?):String = if(value==null) "Cena neuvedena" e
 @Composable
 fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
     filter:RecordFilter, showFilter:Boolean, onFilter:(RecordFilter)->Unit,
-    onDismiss:()->Unit) {
+    onDismiss:()->Unit, onOpenRecord:(String,String)->Unit) {
     if(vehicleId==null) {
         Column(Modifier.padding(20.dp)){Text("Nejdříve přidej vozidlo.")}
         return
@@ -100,7 +101,16 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
         LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),
             contentPadding=PaddingValues(bottom=24.dp)) {
             items(visible,key={it.kind+it.id}) { e ->
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth().clickable {
+                    val type = when (e.kind) {
+                        "Tankování", "Nabíjení" -> "FUEL"
+                        "Servis" -> "SERVICE"
+                        "Výdaj" -> "EXPENSE"
+                        "Příjem" -> "INCOME"
+                        else -> return@clickable
+                    }
+                    onOpenRecord(type, e.id)
+                }) {
                     Row(Modifier.fillMaxWidth().padding(12.dp),
                         horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.width(78.dp)) {
@@ -126,6 +136,8 @@ fun RecordsTimeline(vm:GarageViewModel, vehicleId:String?, name:String?,
                                 color=if (e.kind == "Příjem") MaterialTheme.colorScheme.tertiary
                                     else MaterialTheme.colorScheme.onSurface)
                         }
+                        Text("›", style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

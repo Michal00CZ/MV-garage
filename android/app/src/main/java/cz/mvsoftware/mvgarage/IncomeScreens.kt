@@ -129,9 +129,10 @@ fun IncomeEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit) 
                 } else {
                     saving = true
                     error = ""
-                    vm.addIncome(vehicleId, d, t, odo, category, cents, source, note) { ok ->
+                    vm.addIncome(vehicleId, d, t, odo, category, cents, source, note) { result ->
                         saving = false
-                        if (ok) onBack() else error = "Příjem se nepodařilo uložit."
+                        if (result == cz.mvsoftware.mvgarage.data.RecordSaveResult.Saved) onBack()
+                        else error = recordSaveMessage(result, odo, "Příjem se nepodařilo uložit.")
                     }
                 }
             },

@@ -269,9 +269,12 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                     saving = true; error = ""
                     vm.addService(vehicleId, d, t, odometer, place, note,
                         actions.map { a -> ServiceDraftAction(a.name, a.finalPrice(), a.manual,
-                            a.parts.map { p -> ServiceDraftPart(p.name, p.quantity, cents(p.price)) }) }) { ok ->
+                            a.parts.map { p -> ServiceDraftPart(p.name, p.quantity, cents(p.price)) }) }) { result ->
                         saving = false
-                        if (ok) { onSaved(); onBack() } else error = "Servis se nepodařilo uložit."
+                        if (result == cz.mvsoftware.mvgarage.data.RecordSaveResult.Saved) {
+                            onSaved()
+                            onBack()
+                        } else error = recordSaveMessage(result, odometer, "Servis se nepodařilo uložit.")
                     }
                 }
             }
