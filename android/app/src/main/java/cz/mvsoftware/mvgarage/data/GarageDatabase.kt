@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [VehicleEntity::class, FuelEntry::class, ServiceEvent::class, ServiceAction::class, ServicePart::class, ServiceCustomAction::class, ExpenseEntry::class, ExpenseLine::class, IncomeEntry::class, RecordCustomCategory::class], version = 11, exportSchema = false)
+@Database(entities = [VehicleEntity::class, FuelEntry::class, ServiceEvent::class, ServiceAction::class, ServicePart::class, ServiceCustomAction::class, ExpenseEntry::class, ExpenseLine::class, IncomeEntry::class, RecordCustomCategory::class], version = GarageDatabase.SCHEMA_VERSION, exportSchema = false)
 abstract class GarageDatabase : RoomDatabase() {
     abstract fun vehicleDao(): VehicleDao
     abstract fun fuelDao(): FuelDao
@@ -16,6 +16,18 @@ abstract class GarageDatabase : RoomDatabase() {
     abstract fun odometerDao(): OdometerDao
 
     companion object {
+        const val SCHEMA_VERSION = 11
+
+        /** Complete ordered chain for opening pre-existing installations. */
+        val ALL_MIGRATIONS by lazy {
+            arrayOf(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+                MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+                MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+                MIGRATION_10_11
+            )
+        }
+
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE vehicles ADD COLUMN photoPath TEXT NOT NULL DEFAULT ''")
