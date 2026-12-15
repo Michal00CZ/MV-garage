@@ -28,9 +28,13 @@ android {
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test:core:1.6.1")
+    // Android 17 / API 37 removed the hidden InputManager.getInstance() API.
+    // Espresso 3.7.0 fixes the reflection crash; declare it explicitly so
+    // Compose UI tests do not resolve an older transitive Espresso version.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.room:room-testing:2.7.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.05.01")
     implementation(composeBom)

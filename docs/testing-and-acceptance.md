@@ -53,3 +53,30 @@ může spustit instrumentační testy na Android emulátoru v GitHub Actions.
   fuel/service cloud je append-only.
 - Emulátorové a fyzické testy se musí provést a zaznamenat; úspěšná
   kompilace je nenahrazuje.
+
+## Android 17 / API 37 – kompatibilita Espresso
+
+Na Pixel 7 emulátoru s Androidem 17 (API 37) se dříve Compose UI test
+`EmptyStateComposeTest.emptyTimelineHasActionableRecovery` ukončil výjimkou
+`NoSuchMethodException: android.hardware.input.InputManager.getInstance`.
+Jde o starý Espresso reflection mechanismus, nikoliv prokázaný pád
+samotné aplikace.
+
+Instrumentační závislosti používají explicitně
+`androidx.test.espresso:espresso-core:3.7.0` a kompatibilní
+AndroidX Test runner/core/JUnit verze. GitHub Actions má testovat API 35 i
+API 37. Test obsahuje skutečné kliknutí a ověření výsledné změny stavu;
+nezjednodušovat jej pouhým `assertIsDisplayed`.
+
+Příkazy pro ověření na lokálním emulátoru:
+
+```powershell
+cd C:\Users\Michal\Projects\MV-garage\android
+.\gradlew.bat :app:dependencies --configuration debugAndroidTestRuntimeClasspath
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+Zkontrolovat verzi Espresso 3.7.0 ve výpisu závislostí a všech pět
+instrumentačních testů PASS. Varování Gradlu 9 o deprecated funkcích
+nejsou příčinou této runtime výjimky a nezastavují sestavení.
