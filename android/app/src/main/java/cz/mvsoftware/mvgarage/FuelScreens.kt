@@ -365,7 +365,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             Checkbox(checked = premium, onCheckedChange = { premium = it })
             Text("Prémiové palivo")
         }
-        OutlinedTextField(brand, { brand = it }, label = { Text("Obchodní název paliva") },
+        OutlinedTextField(brand, { brand = it }, keyboardOptions=CzechTextKeyboardOptions,
+        label = { Text("Obchodní název paliva") },
             modifier = Modifier.fillMaxWidth())
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -454,7 +455,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         label = { Text("Doba nabíjení (minuty)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(place, { place = it }, label = { Text("Místo") },
+    OutlinedTextField(place, { place = it }, keyboardOptions=CzechTextKeyboardOptions,
+        label = { Text("Místo") },
         modifier = Modifier.fillMaxWidth())
     var payOpen by remember { mutableStateOf(false) }
     Box {
@@ -469,7 +471,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
             }
         }
     }
-    OutlinedTextField(note, { note = it }, label = { Text("Poznámka") },
+    OutlinedTextField(note, { note = it }, keyboardOptions=CzechTextKeyboardOptions,
+        label = { Text("Poznámka") },
         modifier = Modifier.fillMaxWidth())
     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     Button(enabled = valid && !saving, modifier = Modifier.fillMaxWidth(), onClick = {

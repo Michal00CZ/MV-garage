@@ -28,6 +28,7 @@ android {
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     // Android 17 / API 37 removed the hidden InputManager.getInstance() API.
     // Espresso 3.7.0 fixes the reflection crash; declare it explicitly so
     // Compose UI tests do not resolve an older transitive Espresso version.

@@ -47,3 +47,13 @@ def test_production_disables_interactive_api_docs():
         "assert '/health' in paths"
     )
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+def test_registration_accepts_unicode_display_names():
+    from app.main import RegisterInput
+    full_name = "Žluťoučký kůň – Příliš žluťoučký"
+    form = RegisterInput(
+        email="unicode@example.invalid",
+        password="a-strong-password-123",
+        display_name=full_name,
+    )
+    assert form.display_name == full_name

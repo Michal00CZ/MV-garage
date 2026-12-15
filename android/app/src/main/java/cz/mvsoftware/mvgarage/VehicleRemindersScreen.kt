@@ -17,6 +17,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.mvsoftware.mvgarage.data.ServiceReminder
 import cz.mvsoftware.mvgarage.data.reminderIsDueSoon
+import cz.mvsoftware.mvgarage.data.parseReminderForm
+import cz.mvsoftware.mvgarage.data.ReminderFormResult
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -94,6 +98,7 @@ fun VehicleRemindersScreen(vm: GarageViewModel, vehicleId: String, onBack: () ->
                     Text(if (selected==null) "Nová připomínka" else "Upravit připomínku",
                         style=MaterialTheme.typography.titleMedium)
                     OutlinedTextField(name,{name=it},label={Text("Název *")},
+                        keyboardOptions=CzechTextKeyboardOptions,
                         modifier=Modifier.fillMaxWidth(),singleLine=true)
                     Box {
                         OutlinedButton(onClick={expanded=true}) {
@@ -110,12 +115,13 @@ fun VehicleRemindersScreen(vm: GarageViewModel, vehicleId: String, onBack: () ->
                         }
                     }
                     OutlinedTextField(dueDate,{dueDate=it},
-                        label={Text("Termín (RRRR-MM-DD), nepovinný")},
+                        label={Text("Datum (RRRR-MM-DD nebo DD.MM.RRRR), nepovinné")},
                         modifier=Modifier.fillMaxWidth(),singleLine=true)
                     OutlinedTextField(dueKm,{dueKm=it},
-                        label={Text("Při stavu tachometru (km), nepovinné")},
-                        modifier=Modifier.fillMaxWidth(),singleLine=true)
-                    Text("Vyplň termín, tachometr nebo obojí.",
+                        label={Text("Tachometr (km), nepovinné")},
+                        modifier=Modifier.fillMaxWidth(),singleLine=true,
+                        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+                    Text("Stačí datum NEBO tachometr. Datum není potřeba, pokud zadáš kilometry.",
                         style=MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(thresholdDays,{thresholdDays=it},
@@ -134,30 +140,23 @@ fun VehicleRemindersScreen(vm: GarageViewModel, vehicleId: String, onBack: () ->
                     if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Button(enabled=!saving && name.isNotBlank(),onClick={
-                            val date=if(dueDate.isBlank()) null else
-                                runCatching { LocalDate.parse(dueDate).atStartOfDay(
-                                    ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
-                            val km=dueKm.takeIf { it.isNotBlank() }?.toLongOrNull()
-                            val months=repeatMonths.takeIf { it.isNotBlank() }?.toIntOrNull()
-                            val interval=repeatKm.takeIf { it.isNotBlank() }?.toLongOrNull()
-                            val days=thresholdDays.toIntOrNull()
-                            val kmBefore=thresholdKm.toLongOrNull()
-                            if (dueDate.isNotBlank() && date==null ||
-                                dueKm.isNotBlank() && km==null ||
-                                date==null && km==null ||
-                                repeatMonths.isNotBlank() && months==null ||
-                                repeatKm.isNotBlank() && interval==null ||
-                                days==null || kmBefore==null) {
-                                error="Zkontroluj termín, kilometry a intervaly."
-                            } else {
+                            val parsed = parseReminderForm(
+                                name,dueDate,dueKm,repeatMonths,repeatKm,
+                                thresholdDays,thresholdKm
+                            )
+                            if(parsed is ReminderFormResult.Invalid) {
+                                error=parsed.message
+                            } else if(parsed is ReminderFormResult.Valid) {
+                                val fields=parsed.fields
                                 saving=true; error=""
                                 val source=selected
                                 vm.saveReminder(ServiceReminder(
                                     id=source?.id ?: java.util.UUID.randomUUID().toString(),
                                     vehicleId=vehicleId,title=name,category=category,
-                                    dueAt=date,dueOdometerKm=km,repeatMonths=months,
-                                    repeatKm=interval,remindDaysBefore=days,
-                                    remindKmBefore=kmBefore,
+                                    dueAt=fields.dueAt,dueOdometerKm=fields.dueOdometerKm,
+                                    repeatMonths=fields.repeatMonths,repeatKm=fields.repeatKm,
+                                    remindDaysBefore=fields.remindDaysBefore,
+                                    remindKmBefore=fields.remindKmBefore,
                                     createdAt=source?.createdAt ?: System.currentTimeMillis()
                                 )) { ok ->
                                     saving=false

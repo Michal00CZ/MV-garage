@@ -30,13 +30,16 @@ fun nextReminderAfterCompletion(
 ): ServiceReminder {
     val hasRepeat = reminder.repeatMonths != null || reminder.repeatKm != null
     if (!hasRepeat) return reminder.copy(status = "COMPLETED",lastNotificationKey="")
-    val date = reminder.dueAt?.let { due ->
-        val months = reminder.repeatMonths ?: return@let null
-        val base = Instant.ofEpochMilli(max(due, now)).atZone(ZoneId.systemDefault())
+    // Each repeat interval is independent of the original trigger.
+    // E.g. a km-only initial reminder may repeat after a given number of months.
+    val date = reminder.repeatMonths?.let { months ->
+        val base = Instant.ofEpochMilli(max(reminder.dueAt ?: now, now))
+            .atZone(ZoneId.systemDefault())
         base.plusMonths(months.toLong()).toInstant().toEpochMilli()
     }
-    val km = reminder.dueOdometerKm?.let { due ->
-        reminder.repeatKm?.let { interval -> max(due, currentKm) + interval }
+    val km = reminder.repeatKm?.let { interval ->
+        val initial = max(reminder.dueOdometerKm ?: currentKm, currentKm)
+        if (initial > Long.MAX_VALUE - interval) Long.MAX_VALUE else initial + interval
     }
     return reminder.copy(dueAt=date, dueOdometerKm=km,
         status="ACTIVE", lastNotificationKey="")
@@ -50,8 +53,6 @@ class ServiceReminderRepository(private val db: GarageDatabase) {
             reminder.dueAt == null && reminder.dueOdometerKm == null ||
             reminder.dueOdometerKm?.let { it < 0 } == true ||
             reminder.repeatMonths?.let { it <= 0 || it > 240 } == true ||
-            reminder.repeatMonths != null && reminder.dueAt == null ||
-            reminder.repeatKm != null && reminder.dueOdometerKm == null ||
             reminder.repeatKm?.let { it <= 0 } == true ||
             reminder.remindDaysBefore !in 0..365 || reminder.remindKmBefore < 0
         ) return false

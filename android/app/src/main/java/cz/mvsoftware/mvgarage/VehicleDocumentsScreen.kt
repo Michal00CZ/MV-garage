@@ -55,6 +55,7 @@ fun VehicleDocumentsScreen(vm: GarageViewModel, vehicleId: String, onBack: () ->
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text("Přidat dokument", style=MaterialTheme.typography.titleMedium)
                     OutlinedTextField(title,{title=it},label={Text("Název dokumentu")},
+                        keyboardOptions=CzechTextKeyboardOptions,
                         modifier=Modifier.fillMaxWidth(),singleLine=true)
                     Box {
                         OutlinedButton(onClick={expanded=true}) { Text("Druh: $category") }

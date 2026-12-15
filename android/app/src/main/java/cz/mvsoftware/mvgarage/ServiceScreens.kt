@@ -53,7 +53,8 @@ private fun CompactServiceField(
         textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(
-            keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text
+            keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text,
+            hintLocales = if (numeric) null else androidx.compose.ui.text.intl.LocaleList("cs-CZ")
         ),
         modifier = modifier.height(38.dp)
             .background(colors.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
@@ -141,8 +142,10 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
         OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km)") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(place, { place = it }, label = { Text("Místo / servis") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(note, { note = it }, label = { Text("Poznámka") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(place, { place = it }, label = { Text("Místo / servis") },
+            keyboardOptions=CzechTextKeyboardOptions, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(note, { note = it }, label = { Text("Poznámka") },
+            keyboardOptions=CzechTextKeyboardOptions, modifier = Modifier.fillMaxWidth())
         Text("Servisní úkony", style = MaterialTheme.typography.titleLarge)
         actions.forEachIndexed { index, action ->
             Card(Modifier.fillMaxWidth()) {
@@ -220,7 +223,8 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                             onValueChange = { search = it },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            label = { Text("Hledat servisní úkon") }
+                            label = { Text("Hledat servisní úkon") },
+                            keyboardOptions = CzechTextKeyboardOptions
                         )
                         TextButton(onClick = {
                             newName = search.trim()
@@ -257,7 +261,7 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
         }
         if (addingCustom) {
             OutlinedTextField(newName, { newName = it }, label = { Text("Název vlastního úkonu") },
-                modifier = Modifier.fillMaxWidth())
+                keyboardOptions=CzechTextKeyboardOptions,modifier = Modifier.fillMaxWidth())
             Button(onClick = {
                 val name = newName.trim()
                 if (name.isNotEmpty()) {

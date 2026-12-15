@@ -106,13 +106,13 @@ class AuthClient(context: Context) {
                 val body = (if (status in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
                 val result = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
-                if (status !in 200..299) throw AuthFailure(
-                    if (status == 401) "Nesprávné přihlašovací údaje nebo neplatná relace."
-                    else result.optString("detail").ifBlank { "Chyba API ($status)." }
-                )
+                if (status !in 200..299) {
+                    throw AuthFailure(authHttpError(status, body, conn.contentType))
+                }
                 result
             } catch (e: java.io.IOException) {
-                throw AuthFailure("Spojení se serverem selhalo.")
+                throw AuthFailure("Server MV Garage není dostupný. Zkontroluj internet a " +
+                    "spojení Cloudflare Tunnel; místní data zůstávají v telefonu.")
             } finally { conn.disconnect() }
         }
     private suspend fun <T> execute(action: suspend () -> T): T {
@@ -140,6 +140,10 @@ class AuthClient(context: Context) {
     private suspend fun profile(value: String): RemoteUser {
         val data = call("/auth/me", bearer = value)
         return RemoteUser(data.getString("email"), data.optString("display_name"))
+    }
+    suspend fun checkApiHealth() = execute {
+        call("/health")
+        Unit
     }
     suspend fun register(email: String, password: String, name: String) = execute {
         call("/auth/register", JSONObject().put("email", email.trim()).put("password", password)

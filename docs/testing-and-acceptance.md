@@ -84,3 +84,10 @@ nejsou příčinou této runtime výjimky a nezastavují sestavení.
 ### Android 17 SDK CI compatibility
 
 Android 17 API 37 is published as SDK `platforms;android-37.0`, not `platforms;android-37`. The GitHub emulator workflow uses `api-level: '37.0'` and `channel: canary`. Previous CI failure `Failed to find package 'platforms;android-37'` occurred before app tests started, not in Compose UI.
+
+## Regrese – české vstupy, připomínky a registrace
+
+- České znaky se v textových polích neztrácejí, lze je zadat i přes Gboard.
+- Lokální připomínka může být pouze km nebo pouze datum; opakovací intervaly jsou nezávislé. Prázdné upozornění bez obou spouštěčů je odmítnuté s jasnou hláškou.
+- Výpadek Cloudflare Tunnel zobrazuje české vysvětlení, nevydává HTML jako chybu aplikace a nemaže lokální data.
+- Skutečná registrace a ověřovací e-mail jsou BLOCKED, dokud veřejný endpoint /health nebude dostupný. Viz `docs/cloudflare-auth-outage.md`.

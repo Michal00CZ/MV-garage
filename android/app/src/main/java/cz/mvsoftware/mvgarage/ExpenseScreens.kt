@@ -109,11 +109,14 @@ fun ExpenseEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
         OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km) – nepovinné") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(place, { place = it }, label = { Text("Místo / poskytovatel") },
+        OutlinedTextField(place, { place = it }, keyboardOptions=CzechTextKeyboardOptions,
+            label = { Text("Místo / poskytovatel") },
             modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(driver, { driver = it }, label = { Text("Řidič (nepovinné)") },
+        OutlinedTextField(driver, { driver = it }, keyboardOptions=CzechTextKeyboardOptions,
+            label = { Text("Řidič (nepovinné)") },
             modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(note, { note = it }, label = { Text("Poznámka") },
+        OutlinedTextField(note, { note = it }, keyboardOptions=CzechTextKeyboardOptions,
+            label = { Text("Poznámka") },
             modifier = Modifier.fillMaxWidth())
         Text("Druhy výdajů", style = MaterialTheme.typography.titleLarge)
         lines.forEachIndexed { index, item ->

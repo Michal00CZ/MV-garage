@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -30,7 +31,9 @@ fun AuthPage(auth: AuthClient, onBack: () -> Unit) {
     fun run(action: suspend () -> Unit) {
         feedback = ""
         scope.launch {
-            try { action() } catch (e: Exception) {
+            try { action() } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 error = true
                 feedback = (e as? AuthFailure)?.message ?: "Operace se nezdařila."
             }
@@ -70,6 +73,7 @@ fun AuthPage(auth: AuthClient, onBack: () -> Unit) {
         } else {
             if (mode == "register")
                 OutlinedTextField(name, { name = it }, label = { Text("Jméno (nepovinné)") },
+                    keyboardOptions = CzechTextKeyboardOptions,
                     modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(email, { email = it }, label = { Text("E-mail") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -106,6 +110,14 @@ fun AuthPage(auth: AuthClient, onBack: () -> Unit) {
         if (feedback.isNotBlank())
             Text(feedback, color = if (error) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.primary)
+        TextButton(enabled = !auth.busy, onClick = {
+            run {
+                auth.checkApiHealth()
+                error = false
+                feedback = "Server MV Garage je dostupný. Registraci můžeš zopakovat."
+            }
+        }) { Text("Ověřit dostupnost serveru") }
+        TextButton(onClick = onBack) { Text("Pokračovat bez přihlášení") }
         Text("Lokální data a vozidla zůstávají v telefonu. Po přihlášení proběhne automatická synchronizace vozidel.",
             style = MaterialTheme.typography.bodySmall)
     }

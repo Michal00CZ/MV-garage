@@ -198,10 +198,13 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                         style = MaterialTheme.typography.bodySmall)
                     VehiclePhotoControls(photoPath) { photoPath = it }
                     OutlinedTextField(name, { name = it },
+                        keyboardOptions = CzechTextKeyboardOptions,
                         label = { Text("Název *") }, singleLine = true)
                     OutlinedTextField(make, { make = it },
+                        keyboardOptions = CzechTextKeyboardOptions,
                         label = { Text("Značka") }, singleLine = true)
                     OutlinedTextField(model, { model = it },
+                        keyboardOptions = CzechTextKeyboardOptions,
                         label = { Text("Model") }, singleLine = true)
                     var primaryMenu by remember { mutableStateOf(false) }
                     Box {
@@ -487,11 +490,14 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
 
     Text("Upravit vozidlo", style = MaterialTheme.typography.headlineMedium)
     VehiclePhotoControls(photoPath) { photoPath = it }
-    OutlinedTextField(name, { name = it }, label = { Text("Název vozidla *") },
+    OutlinedTextField(name, { name = it },
+        keyboardOptions = CzechTextKeyboardOptions, label = { Text("Název vozidla *") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(make, { make = it }, label = { Text("Značka") },
+    OutlinedTextField(make, { make = it },
+        keyboardOptions = CzechTextKeyboardOptions, label = { Text("Značka") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(model, { model = it }, label = { Text("Model") },
+    OutlinedTextField(model, { model = it },
+        keyboardOptions = CzechTextKeyboardOptions, label = { Text("Model") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(plate, { plate = it }, label = { Text("SPZ") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -502,6 +508,7 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(engine, { engine = it }, label = { Text("Motorizace") },
+        keyboardOptions = CzechTextKeyboardOptions,
         modifier = Modifier.fillMaxWidth())
     Text("Zdroje energie (1–2)", style = MaterialTheme.typography.titleMedium)
     val energyOptions = listOf("PETROL" to "Benzín", "DIESEL" to "Nafta",
@@ -571,6 +578,7 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(notes, { notes = it }, label = { Text("Poznámky") },
+        keyboardOptions = CzechTextKeyboardOptions,
         minLines = 2, modifier = Modifier.fillMaxWidth())
     if (error) Text("Údaje se nepodařilo uložit.", color = MaterialTheme.colorScheme.error)
     Button(
