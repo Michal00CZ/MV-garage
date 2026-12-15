@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
             .addMigrations(GarageDatabase.MIGRATION_1_2, GarageDatabase.MIGRATION_2_3, GarageDatabase.MIGRATION_3_4, GarageDatabase.MIGRATION_4_5, GarageDatabase.MIGRATION_5_6, GarageDatabase.MIGRATION_6_7, GarageDatabase.MIGRATION_7_8, GarageDatabase.MIGRATION_8_9, GarageDatabase.MIGRATION_9_10).build()
         val odometer = cz.mvsoftware.mvgarage.data.OdometerValidator(db.odometerDao())
         val factory = GarageViewModelFactory(
-            VehicleRepository(db.vehicleDao()),
+            VehicleRepository(db, db.vehicleDao()),
             FuelRepository(db, db.fuelDao(), db.vehicleDao(), odometer),
             cz.mvsoftware.mvgarage.data.ServiceRepository(db, db.serviceDao(), db.vehicleDao(), odometer),
             db.expenseDao(), db.incomeDao(), db.recordCategoryDao(), db, odometer
