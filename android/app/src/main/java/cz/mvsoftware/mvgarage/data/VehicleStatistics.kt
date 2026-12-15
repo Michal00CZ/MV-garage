@@ -76,8 +76,8 @@ fun calculateVehicleStats(
     val kms=buildList {
         filteredFuel.forEach { add(it.odometerKm) }
         filteredService.forEach { add(it.event.odometerKm) }
-        filteredExpenses.forEach { it.odometerKm?.let(::add) }
-        filteredIncome.forEach { it.odometerKm?.let(::add) }
+        filteredExpenses.forEach { entry -> entry.odometerKm?.let { add(it) } }
+        filteredIncome.forEach { entry -> entry.odometerKm?.let { add(it) } }
     }
     val distance=if(kms.size>=2) (kms.maxOrNull()!! - kms.minOrNull()!!)
         .takeIf { it>0 } else null

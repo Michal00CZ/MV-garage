@@ -46,11 +46,14 @@ fun VehicleRemindersScreen(vm: GarageViewModel, vehicleId: String, onBack: () ->
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
-    val requestNotifications=rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()) { }
     var hasPermission by remember { mutableStateOf(
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
             context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) }
+    val requestNotifications=rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) { granted ->
+        hasPermission=granted
+        if(granted) ReminderScheduler.checkNow(context)
+    }
 
     fun edit(item: ServiceReminder) {
         selected=item; name=item.title; category=item.category

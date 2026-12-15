@@ -50,6 +50,8 @@ class ServiceReminderRepository(private val db: GarageDatabase) {
             reminder.dueAt == null && reminder.dueOdometerKm == null ||
             reminder.dueOdometerKm?.let { it < 0 } == true ||
             reminder.repeatMonths?.let { it <= 0 || it > 240 } == true ||
+            reminder.repeatMonths != null && reminder.dueAt == null ||
+            reminder.repeatKm != null && reminder.dueOdometerKm == null ||
             reminder.repeatKm?.let { it <= 0 } == true ||
             reminder.remindDaysBefore !in 0..365 || reminder.remindKmBefore < 0
         ) return false
