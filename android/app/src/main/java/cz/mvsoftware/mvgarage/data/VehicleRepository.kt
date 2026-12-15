@@ -79,19 +79,35 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
         dao.update(current.copy(energyDirty = false))
     }
 
-    suspend fun deleteLocal(id: String, account: String?): Boolean = db.withTransaction {
-        val current = dao.getById(id) ?: return@withTransaction false
-        if (!current.canInteract || current.serverId != null || current.syncAccount != account) {
-            return@withTransaction false
-        }
-        if (dao.deleteById(id) != 1) return@withTransaction false
-        if (current.isPrimary) {
-            dao.all().filter { it.serverId == null && it.syncAccount == account }
-                .sortedBy { it.name }.firstOrNull()?.let { candidate ->
+    suspend fun deleteLocal(id: String, account: String?): Boolean {
+        var imagesToDelete = emptyList<String>()
+        val removed = db.withTransaction {
+            val current = dao.getById(id) ?: return@withTransaction false
+            if (!current.canInteract || current.serverId != null ||
+                (current.syncAccount != null && current.syncAccount != account)) {
+                return@withTransaction false
+            }
+            val receiptPaths = db.fuelDao().all()
+                .filter { it.vehicleId == id }
+                .map { it.receiptUri }
+                .filter { it.isNotBlank() }
+            if (dao.deleteById(id) != 1) return@withTransaction false
+            imagesToDelete = receiptPaths + current.photoPath
+            if (current.isPrimary) {
+                dao.all().filter {
+                    it.serverId == null && (it.syncAccount == null || it.syncAccount == account)
+                }.sortedBy { it.name }.firstOrNull()?.let { candidate ->
                     dao.update(candidate.copy(isPrimary = true, canInteract = true))
                 }
+            }
+            true
         }
-        true
+        if (removed) {
+            imagesToDelete.filter { it.isNotBlank() }.distinct().forEach {
+                runCatching { java.io.File(it).delete() }
+            }
+        }
+        return removed
     }
 
     suspend fun updateDetails(

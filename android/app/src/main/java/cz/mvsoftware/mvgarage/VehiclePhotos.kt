@@ -58,6 +58,7 @@ fun VehiclePhotoControls(photoPath: String, onChange: (String) -> Unit) {
                     destination.outputStream().use { output -> input.copyTo(output) }
                 } ?: throw IllegalStateException("Nelze načíst vybraný obrázek")
                 check(destination.length() > 0L)
+                check(sampleVehiclePhoto(destination.absolutePath) != null)
                 onChange(destination.absolutePath)
                 error = ""
             } catch (_: Exception) {

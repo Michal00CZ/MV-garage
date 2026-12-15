@@ -343,12 +343,10 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
             confirmButton = {
                 TextButton(enabled = !deleting, onClick = {
                     deleting = true
-                    val removedPhoto = vehicle?.photoPath.orEmpty()
                     vm.deleteVehicle(id) { ok ->
                         deleting = false
                         confirmDelete = false
                         if (ok) {
-                            if (removedPhoto.isNotBlank()) java.io.File(removedPhoto).delete()
                             onBack()
                         } else deleteError = true
                     }
@@ -501,7 +499,12 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
                 parsedYear, engine, primaryEnergy, parsedKm ?: 0L, notes, photoPath) { ok ->
                 saving = false
                 error = !ok
-                if (ok) onSaved()
+                if (ok) {
+                    if (vehicle.photoPath.isNotBlank() && vehicle.photoPath != photoPath) {
+                        java.io.File(vehicle.photoPath).delete()
+                    }
+                    onSaved()
+                }
             }
         }
     ) { Text(if (saving) "Ukládám…" else "Uložit změny") }

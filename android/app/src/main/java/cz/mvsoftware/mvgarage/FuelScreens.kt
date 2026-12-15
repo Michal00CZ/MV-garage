@@ -134,8 +134,8 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
     var premium by remember(editing?.id) { mutableStateOf(editing?.premiumFuel ?: false) }
     var brand by remember(editing?.id) { mutableStateOf(editing?.fuelBrand.orEmpty()) }
     var free by remember(editing?.id) { mutableStateOf(editing?.isFree ?: false) }
-    var skipLevels by remember(editing?.id) { mutableStateOf(editing != null && editing.levelBefore == null && editing.levelAfter == null) }
-    var levels by remember(editing?.id) { mutableStateOf((editing?.levelBefore ?: 20).toFloat()..(editing?.levelAfter ?: 80).toFloat()) }
+    var skipLevels by remember(editing?.id) { mutableStateOf(editing != null && editing.levelBefore == null && editing.levelAfter == null && !editing.fullTank) }
+    var levels by remember(editing?.id) { mutableStateOf((editing?.levelBefore ?: 20).toFloat()..(editing?.levelAfter ?: if (editing?.fullTank == true) 100 else 80).toFloat()) }
     var duration by remember(editing?.id) { mutableStateOf(editing?.durationMinutes?.toString().orEmpty()) }
     var place by remember(editing?.id) { mutableStateOf(editing?.place.orEmpty()) }
     var payment by remember(editing?.id) { mutableStateOf(editing?.paymentMethod.orEmpty()) }
@@ -490,7 +490,11 @@ fun FuelEditor(vehicleId: String, vm: GarageViewModel, initialEnergy: String = "
         val onResult: (RecordSaveResult) -> Unit = { result ->
             saving = false
             error = recordSaveMessage(result, k, "Záznam se nepodařilo uložit.")
-            if (result == RecordSaveResult.Saved) onSaved()
+            if (result == RecordSaveResult.Saved) {
+                if (editing != null && editing.receiptUri.isNotBlank() &&
+                    editing.receiptUri != receiptPath) File(editing.receiptUri).delete()
+                onSaved()
+            }
         }
         if (editing == null) {
             vm.addFuel(vehicleId, d, t, k, l, if (free) 0L else p,
