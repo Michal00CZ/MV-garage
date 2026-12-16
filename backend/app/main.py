@@ -621,7 +621,7 @@ def update_vehicle_metadata(
                 (data.name, data.make or None, data.model or None,
                  data.model_year, data.vin or None,
                  data.registration_plate or None, data.odometer_km,
-                 data.engine or None, data.notes,
+                 data.engine, data.notes,
                  vehicle_id, user["id"])
             ).fetchone()
     return {"changed": True, "version": updated["version"]}
