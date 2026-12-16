@@ -1,0 +1,36 @@
+name: Publish school APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-school-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: school-apk-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified final APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49798688506 --repo "$GITHUB_REPOSITORY" --name mv-garage-debug-apk --dir apk
+          test -s apk/app-debug.apk
+          cp apk/app-debug.apk MV-Garage-0.1.0.apk
+          sha256sum MV-Garage-0.1.0.apk > MV-Garage-0.1.0.apk.sha256
+      - name: Publish direct installation link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.0-school
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" MV-Garage-0.1.0.apk MV-Garage-0.1.0.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" MV-Garage-0.1.0.apk MV-Garage-0.1.0.apk.sha256 --repo "$GITHUB_REPOSITORY" --target 0f8f9da4d0355534c98fc3d7f6bfc4dfacad5186 --title "MV Garage 0.1.0 – školní odevzdání" --notes "Ověřená debug APK z finálního main sestavení 49798688506. Android 8.0+. Instalace mimo Google Play vyžaduje povolení instalace z daného zdroje. Debug podpis z CI se může lišit od lokálního podpisu; existující aplikaci s daty neodinstalovávejte kvůli aktualizaci."
+          fi
