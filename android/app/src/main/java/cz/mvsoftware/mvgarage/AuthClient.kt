@@ -22,7 +22,8 @@ data class RemoteVehicle(
     val serverId: String, val localId: String?, val name: String, val make: String,
     val model: String, val year: Int?, val vin: String, val plate: String,
     val kilometers: Long, val engine: String, val fuel: String, val notes: String,
-    val isPrimary: Boolean, val canInteract: Boolean
+    val isPrimary: Boolean, val canInteract: Boolean,
+    val version: Long = 0L
 )
 data class RemoteEnergySource(
     val vehicleId: String, val slot: Int, val energyType: String,
@@ -54,6 +55,28 @@ class AuthClient(context: Context) {
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
     } catch (_: Exception) { prefs.edit().remove("session").apply(); null } }
+    private fun saveOfflineProfile(account: RemoteUser) {
+        val json=JSONObject().put("email",account.email).put("name",account.displayName)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,key())
+        val bytes=cipher.iv+cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
+        prefs.edit().putString("offline_profile",
+            Base64.encodeToString(bytes,Base64.NO_WRAP)).apply()
+    }
+    private fun offlineProfile(): RemoteUser? {
+        val encoded=prefs.getString("offline_profile",null) ?: return null
+        return try {
+            val bytes=Base64.decode(encoded,Base64.NO_WRAP)
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
+            val json=JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
+            RemoteUser(json.getString("email"),json.optString("name"))
+        } catch (_: Exception) { null }
+    }
+    /** Kept encrypted, only readable while a local session token still exists. */
+    fun offlineAccountEmail(): String? =
+        if (token()!=null) offlineProfile()?.email else null
+
     private fun save(token: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -83,13 +106,22 @@ class AuthClient(context: Context) {
                 val body = (if (status in 200..299) conn.inputStream else conn.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
                 val result = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
-                if (status !in 200..299) throw AuthFailure(
-                    if (status == 401) "Nesprávné přihlašovací údaje nebo neplatná relace."
-                    else result.optString("detail").ifBlank { "Chyba API ($status)." }
-                )
+                if (status !in 200..299) {
+                    if (status == 422 && path.endsWith("/metadata")) {
+                        val details = result.optJSONArray("detail")
+                        val allowed = setOf("expected_version", "name", "make", "model", "model_year", "vin", "registration_plate", "odometer_km", "engine", "notes")
+                        val fields = (0 until (details?.length() ?: 0)).mapNotNull { i ->
+                            val loc = details?.optJSONObject(i)?.optJSONArray("loc")
+                            loc?.optString(loc.length() - 1)?.takeIf { it in allowed }
+                        }.distinct()
+                        if (fields.isNotEmpty()) throw AuthFailure("Neplatné údaje vozidla (HTTP 422): " + fields.joinToString(", "))
+                    }
+                    throw AuthFailure(authHttpError(status, body, conn.contentType))
+                }
                 result
             } catch (e: java.io.IOException) {
-                throw AuthFailure("Spojení se serverem selhalo.")
+                throw AuthFailure("Server MV Garage není dostupný. Zkontroluj internet a " +
+                    "spojení Cloudflare Tunnel; místní data zůstávají v telefonu.")
             } finally { conn.disconnect() }
         }
     private suspend fun <T> execute(action: suspend () -> T): T {
@@ -98,11 +130,16 @@ class AuthClient(context: Context) {
     }
     suspend fun restore() {
         val value = token() ?: return
-        try { user = profile(value) }
+        user = offlineProfile()
+        try {
+            val verified=profile(value)
+            user=verified
+            saveOfflineProfile(verified)
+        }
         catch (e: AuthFailure) {
             // Distinguish invalid credentials from temporary offline/server outages.
             if (e.message == "Nesprávné přihlašovací údaje nebo neplatná relace.") {
-                prefs.edit().remove("session").apply()
+                prefs.edit().remove("session").remove("offline_profile").apply()
                 user = null
             }
         } catch (_: Exception) {
@@ -112,6 +149,10 @@ class AuthClient(context: Context) {
     private suspend fun profile(value: String): RemoteUser {
         val data = call("/auth/me", bearer = value)
         return RemoteUser(data.getString("email"), data.optString("display_name"))
+    }
+    suspend fun checkApiHealth() = execute {
+        call("/health")
+        Unit
     }
     suspend fun register(email: String, password: String, name: String) = execute {
         call("/auth/register", JSONObject().put("email", email.trim()).put("password", password)
@@ -126,6 +167,7 @@ class AuthClient(context: Context) {
         val value = result.getString("access_token")
         val profile = profile(value)
         save(value)
+        saveOfflineProfile(profile)
         user = profile
     }
     suspend fun verify(email: String, code: String) = execute {
@@ -134,22 +176,42 @@ class AuthClient(context: Context) {
     suspend fun login(email: String, password: String) = execute {
         establish(call("/auth/login", JSONObject().put("email", email.trim()).put("password", password)))
     }
+    suspend fun updateRemoteMetadata(vehicle: VehicleEntity): Long {
+        val serverId = vehicle.serverId ?: throw AuthFailure("Vozidlo není synchronizované.")
+        if (vehicle.remoteVersion < 1L) throw AuthFailure(
+            "Nelze bezpečně odeslat změnu vozidla bez známé verze serveru. " +
+                "Místní úprava je zachována.")
+        val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
+        val payload = JSONObject()
+            .put("expected_version", vehicle.remoteVersion)
+            .put("name", vehicle.name).put("make", vehicle.make)
+            .put("model", vehicle.model)
+            .put("model_year", vehicle.productionYear ?: JSONObject.NULL)
+            .put("vin", vehicle.vin).put("registration_plate", vehicle.licensePlate)
+            .put("odometer_km", vehicle.odometerKm).put("engine", vehicle.engine)
+            .put("notes", vehicle.notes)
+        // Android HttpURLConnection handles POST reliably on all supported API levels.
+        return call("/vehicles/$serverId/metadata", payload, bearer).getLong("version")
+    }
+
     suspend fun listRemoteVehicles(): List<RemoteVehicle> {
         val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
         val items = call("/vehicles", bearer = bearer).getJSONArray("vehicles")
         return (0 until items.length()).map { index ->
             val v = items.getJSONObject(index)
+            fun optionalText(key: String): String = if (v.isNull(key)) "" else v.optString(key)
             RemoteVehicle(
                 serverId = v.getString("id"),
                 localId = v.optString("local_id").takeUnless { it.isBlank() || it == "null" },
-                name = v.getString("name"), make = v.optString("make"),
-                model = v.optString("model"),
+                name = v.getString("name"), make = optionalText("make"),
+                model = optionalText("model"),
                 year = if (v.isNull("model_year")) null else v.optInt("model_year"),
-                vin = v.optString("vin"), plate = v.optString("registration_plate"),
-                kilometers = v.optLong("odometer_km"), engine = v.optString("engine"),
-                fuel = v.optString("fuel_type"), notes = v.optString("notes"),
+                vin = optionalText("vin"), plate = optionalText("registration_plate"),
+                kilometers = v.optLong("odometer_km"), engine = optionalText("engine"),
+                fuel = optionalText("fuel_type"), notes = optionalText("notes"),
                 isPrimary = v.optBoolean("is_primary"),
-                canInteract = v.optBoolean("owner_can_interact")
+                canInteract = v.optBoolean("owner_can_interact"),
+                version = v.optLong("version")
             )
         }
     }
@@ -284,7 +346,8 @@ class AuthClient(context: Context) {
     ): Map<String, String> {
         val bearer = token() ?: throw AuthFailure("Přihlas se znovu.")
         val ids = call("/fuel/receipts", bearer = bearer).getJSONArray("fuel_entry_ids")
-        val missing = entries.filter { it.receiptUri.isBlank() }.map { it.id }.toSet()
+        val missing = entries.filter { it.receiptUri.isBlank() ||
+            !java.io.File(it.receiptUri).isFile }.map { it.id }.toSet()
         val downloaded = mutableMapOf<String,String>()
         val folder = java.io.File(appContext.filesDir, "fuel_receipts")
         withContext(Dispatchers.IO) { check(folder.exists() || folder.mkdirs()) }
@@ -394,8 +457,12 @@ class AuthClient(context: Context) {
     }
 
     suspend fun logout() = execute {
-        token()?.let { call("/auth/logout", bearer = it) }
-        prefs.edit().remove("session").apply()
-        user = null
+        val previous=token()
+        try {
+            previous?.let { call("/auth/logout",bearer=it) }
+        } finally {
+            prefs.edit().remove("session").remove("offline_profile").apply()
+            user=null
+        }
     }
 }

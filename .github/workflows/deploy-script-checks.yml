@@ -1,0 +1,46 @@
+name: Deployment script checks
+
+on:
+  push:
+    paths:
+      - "deploy/**"
+      - "database/tests/013_service_actions_catalog_smoke.sql"
+      - ".github/workflows/deploy-full.yml"
+      - ".github/workflows/deploy-script-checks.yml"
+  pull_request:
+    paths:
+      - "deploy/**"
+      - "database/tests/013_service_actions_catalog_smoke.sql"
+      - ".github/workflows/deploy-full.yml"
+      - ".github/workflows/deploy-script-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bash-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n deploy/runner-dev-release.sh
+          bash -n deploy/runner-prod-release.sh
+          bash -n deploy/preview-dev-service-013.sh
+          bash -n deploy/preview-prod-service-013.sh
+          bash -n deploy/install-runner-dev-permissions.sh
+          bash -n deploy/install-runner-prod-permissions.sh
+          bash -n deploy/reconcile-release.sh
+          bash -n deploy/install.sh
+          bash -n deploy/mv-garage-deploy.sh
+          bash -n deploy/mv-garage-release
+          python3 -m py_compile backend/scripts/dev_service_e2e.py
+      - name: Reject escaped psql command and missing rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq '\set ON_ERROR_STOP on' database/tests/013_service_actions_catalog_smoke.sql
+          grep -Fxq 'ROLLBACK;' database/tests/013_service_actions_catalog_smoke.sql

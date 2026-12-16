@@ -1,13 +1,25 @@
 package cz.mvsoftware.mvgarage.data
 
+import androidx.room.withTransaction
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-class FuelRepository(private val dao: FuelDao, private val vehicles: VehicleDao) {
+class FuelRepository(
+    private val db: GarageDatabase,
+    private val dao: FuelDao,
+    private val vehicles: VehicleDao,
+    private val odometer: OdometerValidator
+) {
     fun observe(vehicleId: String) = dao.observe(vehicleId)
     suspend fun snapshot(): List<FuelEntry> = dao.all()
-    suspend fun restoreReceipt(id: String, path: String) { dao.attachReceipt(id, path) }
+    suspend fun restoreReceipt(id: String, path: String) {
+        val existing = dao.byId(id) ?: return
+        val oldPath = existing.receiptUri
+        if (oldPath.isBlank() || !java.io.File(oldPath).isFile) {
+            dao.replaceReceiptIfUnchanged(id, oldPath, path)
+        }
+    }
     suspend fun acceptRemote(entries: List<FuelEntry>) {
         val vehiclesById = vehicles.all().map { it.id }.toSet()
         for (entry in entries) {
@@ -16,20 +28,34 @@ class FuelRepository(private val dao: FuelDao, private val vehicles: VehicleDao)
     }
 
     suspend fun add(vehicleId: String, date: LocalDate, time: LocalTime, km: Long, milliLiters: Long,
-                    priceCents: Long, fullTank: Boolean, note: String, details: FuelDetails = FuelDetails()): Boolean {
-        if (km < 0 || milliLiters <= 0 || priceCents < 0) return false
-        val vehicle = vehicles.getById(vehicleId) ?: return false
-        if (!vehicle.canInteract) return false
+        priceCents: Long, fullTank: Boolean, note: String, details: FuelDetails = FuelDetails()
+    ): RecordSaveResult {
+        if (km < 0 || milliLiters <= 0 || priceCents < 0) return RecordSaveResult.InvalidValues
         val at = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val previous = dao.previousOdometer(vehicleId, at)
-        val next = dao.nextOdometer(vehicleId, at)
-        if (previous != null && km < previous || next != null && km > next) return false
-
-        dao.insert(FuelEntry(vehicleId = vehicleId, filledAt = at, odometerKm = km,
-            litersMilli = milliLiters, totalPriceCents = priceCents, fullTank = fullTank,
-            note = note.trim(), energyType = details.energyType, fuelGrade = details.fuelGrade, premiumFuel = details.premiumFuel, fuelBrand = details.fuelBrand, isFree = details.isFree, levelBefore = details.levelBefore, levelAfter = details.levelAfter, durationMinutes = details.durationMinutes, place = details.place, paymentMethod = details.paymentMethod, receiptUri = details.receiptUri))
-        if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(odometerKm = km))
-        return true
+        return try {
+            db.withTransaction {
+                val vehicle = vehicles.getById(vehicleId)
+                    ?: return@withTransaction RecordSaveResult.VehicleUnavailable
+                if (!vehicle.canInteract) return@withTransaction RecordSaveResult.VehicleUnavailable
+                odometer.check(vehicleId, at, km)?.let { return@withTransaction it }
+                dao.insert(FuelEntry(vehicleId = vehicleId, filledAt = at, odometerKm = km,
+                    litersMilli = milliLiters, totalPriceCents = priceCents, fullTank = fullTank,
+                    note = note.trim(), energyType = details.energyType,
+                    fuelGrade = details.fuelGrade, premiumFuel = details.premiumFuel,
+                    fuelBrand = details.fuelBrand, isFree = details.isFree,
+                    levelBefore = details.levelBefore, levelAfter = details.levelAfter,
+                    durationMinutes = details.durationMinutes, place = details.place,
+                    paymentMethod = details.paymentMethod, receiptUri = details.receiptUri))
+                if (km > vehicle.odometerKm) vehicles.update(vehicle.copy(
+                    odometerKm = km,
+                    detailsDirty = vehicle.detailsDirty || vehicle.serverId != null))
+                RecordSaveResult.Saved
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            RecordSaveResult.StorageFailure
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-# Vehicle operations – draft specification (003)
+# Vehicle operations – schema and ledger rules
 
 ## Ledgers
 - `fuel_entries`: unified vehicle-wide fuel entries, attributed to creating account.
@@ -13,7 +13,7 @@
 - Driver with `FUEL_READ_ALL` reads the vehicle's entries regardless of author.
 - No driver may perform ANY interaction while the owning account has Free, even with prior grants.
 - Locked vehicle cards are minimal and show no private fuel/expense details.
-- The DB schema alone does **not** enforce these permissions. Future trusted API must do so, including guarding statistics and read endpoints.
+- The DB schema alone does **not** enforce all driver permissions. The owner API is implemented; future full driver API must enforce these permissions, including guarding statistics and read endpoints.
 
 ## Units and math
 - PETROL/DIESEL/LPG: liters; CNG: kg; ELECTRICITY: kWh. OTHER explicitly specifies a unit.
@@ -36,4 +36,4 @@ psql -v ON_ERROR_STOP=1 -d mv_garage_dev -f database/tests/001_002_smoke.sql
 psql -v ON_ERROR_STOP=1 -d mv_garage_dev -f database/tests/003_operations_smoke.sql
 ```
 
-All tests require a disposable database. They have been authored but not executed against PostgreSQL here. Further migrations will cover service records, attachments and server policies.
+Use a disposable database for this historical smoke test. Later migrations 004–013 add service, attachments, auth and sync. See release-acceptance.md for verified current tests.

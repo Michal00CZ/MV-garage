@@ -1,55 +1,122 @@
-# MV Garage — Android
+# MV Garage – Android školní aplikace
 
-Nativní školní prototyp: Kotlin, Jetpack Compose, Material 3, Navigation Compose,
-ViewModel, Repository a lokální databáze Room.
+Nativní aplikace v Kotlinu: Jetpack Compose, Navigation Compose, ViewModel,
+Repository, Room (schéma v13), CameraX, Google ML Kit OCR a REST API (FastAPI).
+Aplikaci lze používat i bez přihlášení a bez internetu.
 
-## Spuštění
-Po instalaci Android Studio (JDK 17, Android SDK 35):
+## Spuštění a sestavení
 
-1. Naklonujte repozitář a v Android Studiu otevřete **podsložku `android/`**, nikoliv kořen monorepa.
-2. V projektu zatím **není Gradle wrapper**. Pokud máte lokálně Gradle dostupný, v `android/` spusťte:
-   ```bash
-   gradle wrapper --gradle-version 8.13
-   ./gradlew assembleDebug
-   ```
-   Ve Windows PowerShellu pro sestavení použijte `./gradlew.bat assembleDebug` (respektive `.\\gradlew.bat`).
-3. Nebo vytvořte Gradle wrapper prostřednictvím Android Studia / lokální instalace Gradlu.
-4. Po Gradle synchronizaci spusťte konfiguraci **app** na emulátoru (API 26+) nebo telefonu.
+Otevři v Android Studiu složku `android/`. Požadováno Android SDK 35,
+JDK 17+ a přiložený Gradle Wrapper 8.13 (CI používá JDK 17). Spusť:
 
-## Aktuálně implementováno
-- První obrazovka: seznam vozidel a formulář pro vytvoření prvního vozidla.
-- Druhá obrazovka: detail vozidla.
-- Funkční navigace, ViewModel, Repository, Room Flow a lokální perzistence.
-- Jeden primární vůz v offline Free prototypu.
-
-## Rozpracováno / není hotovo
-- Změny či odstranění vozidla, kompletní formulář s VIN/SPZ/fotografií.
-- CameraX, WorkManager a ostatní povinné funkce pro plánovanou známku A.
-- Přihlášení, Premium, oprávnění řidičů, REST API a synchronizace.
-- Lokální omezení na jedno vozidlo není serverové bezpečnostní pravidlo.
-- **Sestavení a běh zatím nejsou ověřené na Android emulátoru.**
-
-## Architektura
-UI → ViewModel → Repository → Room. iOS bude separátní klient; PostgreSQL migrace
-ve `../database/` patří budoucímu self-hostovanému backendu, nikoliv přímo Room.
-
-
-## MV Software branding (0.3)
-The Android launch experience now uses the system splash (dark background and MV Garage
-vector icon) followed by a 3.2-second Compose MV Software brand introduction:
-black #080808, red #E83A32, logo fade/scale, red sweep line, tagline, fade out.
-The **original MV Software bitmap logo and the approved rendered MV Garage logo PNG
-are not yet committed**; the current vector app icon and intro lettering are
-programmatic approximations, not pixel-identical reproductions. Replace the brand
-artwork with approved source assets before final release.
-
-After `git pull`, build on macOS:
-```bash
-cd ~/MV-garage/android
-./gradlew clean assembleDebug
+```powershell
+cd android
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
 ```
-Then rerun the app in Android Studio to see the branded launch. The first system
-splash is a short OS-managed phase; the app intro is a separate Compose animation.
 
-## Brand asset provenance
-Original `mvsoftware_logo.png` is copied byte-for-byte from `Michal00CZ/mv_fitness_app/assets/branding/mvsoftware-logo.png` (Git blob SHA `e08130c20fcd4531076ccaa95e940b9665181443`). `BrandIntro.kt` ports the Flutter 3200 ms sequence from `lib/core/presentation/mvsoftware_intro.dart`. This replaces the temporary MV typographic placeholder. The separate Android OS splash still uses the simplified MV Garage adaptive-icon vector.
+Na Linuxu/macOS použij `./gradlew :app:testDebugUnitTest :app:assembleDebug`.
+Wrapper pochází z oficiálního Gradle v8.13.0 (Apache-2.0) a je součástí repozitáře.
+V Android Studiu zvol konfiguraci **app** a spusť na zařízení API 26+.
+
+## Aktuální funkce
+
+- Vozidla, detail a úpravy údajů, fotografie z CameraX/galerie, odstranění
+  **lokálního** vozidla s potvrzením; Room FK CASCADE maže i jeho záznamy.
+- Tankování/nabíjení: fotografie účtenky přes **vlastní CameraX preview**,
+  galerie, OCR (ML Kit), uložená příloha a historie.
+- Servis: katalog/vlastní úkony, díly, položkové ceny, více úkonů.
+- Příjmy a výdaje: kategorie, položky, historie a filtrování.
+- Rozklikávací detaily, úpravy a mazání **lokálních** záznamů.
+- Tachometr validovaný napříč typy, podle data a času, v databázových
+  transakcích. Editace ignoruje právě upravovaný záznam.
+- Offline ukládání a obnovení dat po restartu, částečná autentizace a synchronizace.
+
+## Důležité omezení serverové synchronizace
+
+Backend přijímá tankování a servis jako append-only záznamy.
+Proto **úpravy a mazání tankování/servisu u vozidel se serverId jsou zablokovány**
+a aplikace to vysvětlí. Jinak by se lokálně smazaný záznam mohl při další
+synchronizaci stáhnout znovu. Příjmy a výdaje jsou momentálně lokální.
+**Mazání serverově synchronizovaného vozidla** není povoleno, dokud nebude
+existovat autorizovaná serverová operace a synchronizace odstranění.
+Fotografie vozidla se ukládají jen lokálně a mezi zařízeními se nesynchronizují.
+
+## Přístup k fotoaparátu
+
+V manifestu je oprávnění CAMERA (s volitelným hardwarem). Aplikace požádá
+o povolení při otevření CameraX náhledu; když není dostupná kamera, lze vybrat
+obrázek z galerie. Fotografie jsou v privátním adresáři aplikace:
+`files/vehicle_photos` a `files/fuel_receipts`.
+
+## Stav odevzdání
+
+WorkManager, statistiky, dokumenty, Room/migrační a UI testy jsou implementovány. DEV i PROD backend jsou nasazeny; iOS je budoucí etapa. Viz [akceptace](../docs/release-acceptance.md).
+
+## Nové funkce aktualizace 5–7
+
+- **Dokumenty vozidla**: Garáž → vozidlo → Dokumenty. PDF a obrázky do
+  20 MB se kopírují do privátního úložiště v telefonu. Lze přidat fotografii
+  přes CameraX, otevřít dokument a bezpečně jej smazat. Soubory jsou jen
+  lokální, zatím nemají cloudovou synchronizaci.
+- **Statistiky**: Garáž → vozidlo → Statistiky a náklady; filtry
+  3/12 měsíců/celá historie, grafy měsíčních nákladů a příjmů,
+  rozdělení nákladů a spotřeba z validních cyklů plná–plná.
+- **Připomínky**: Garáž → vozidlo → Servisní připomínky, termín podle
+  data a/nebo tachometru, předstih, opakování a označení splnění.
+  WorkManager provádí kontroly offline při změně nájezdu a přibližně
+  jednou denně. Přesná hodina oznámení není garantována; na Android 13+
+  musí být notifikace povolené.
+- **Editace tankování**: stejný posuvný formulář jako při přidání.
+- **Offline účet**: poslední ověřený profil je uložen šifrovaně se
+  zachovanou relací. Pokud není síť, zobrazí se příslušná lokální data,
+  po opětovném připojení proběhne pokus o synchronizaci.
+  Server umí synchronizovat vozidla, tankování a servis; nepodporované
+  úpravy serverových záznamů, dokumenty a připomínky zůstávají lokální.
+- **Room migrace 11→12** zachová dosavadní záznamy a přidá tabulky
+  vehicle_documents, service_reminders. Pro aktualizaci nemaž data aplikace.
+
+### Manuální regresní kontrola
+
+Ověř zachování stávajících dat, posuvný formulář úpravy tankování,
+PDF a foto dokumentů po restartu, grafy vůči historii, vytváření
+a dokončování připomínek i zobrazení přihlášených vozidel offline.
+
+## Stabilizace pro odevzdání – offline režim, UX a testy
+
+- Room 12→13 přidává `detailsDirty` a `remoteVersion`. Změny údajů
+  již synchronizovaného vozidla se ukládají do telefonu a nepřepisují se při
+  stahování serverového seznamu. Nahrávají se přes autorizovaný verzovaný
+  endpoint `POST /vehicles/{id}/metadata`; chybná nebo konfliktní verze končí HTTP 409,
+  **místní změny se neztrácejí**. Při souběžné úpravě na jiném zařízení aplikace uchová místní verzi a
+  nabídne na detailu vozidla výslovnou volbu „Ponechat místní“ /
+  „Přijmout server“. Nejde o sloučení jednotlivých polí.
+  Endpoint je nasazen na DEV i PROD od 16.12.2026.
+- Jediný mutex serializuje synchronizaci při startu, návratu sítě, návratu
+  z pozadí a po nových záznamech. Chyba jedné oblasti nezabrání přenosu
+  ostatních. UUID záznamů pomáhají předcházet duplicitám.
+- Ztracenou lokální účtenku aplikace znovu stáhne, pokud je na serveru.
+- Přehled ukazuje offline/sync stav a nabídne opakování při chybě; karty vozidel
+  označují neodeslané změny. Prázdné obrazovky a editace mají srozumitelnou
+  navigaci a návrat.
+- `testDebugUnitTest`: pravidla importu, porovnání metadat, validační logika
+  tachometru, statistiky a připomínky.
+- `assembleDebugAndroidTest`: kompilace instrumentačních testů.
+  `connectedDebugAndroidTest` na emulátoru: Compose UI, Room FK/cascade,
+  zachování metadat v migračním skriptu 12→13.
+- Backend: `python -m pytest backend/tests -q`; Pydantic validace,
+  idempotence opakování, autorizační a kolizní scénáře endpointu.
+- Školní aplikace je stále prototyp. Cloud dokumentů a připomínek a update/delete
+  serverového tankování/servisu nejsou v rozsahu této aktualizace.
+
+### Reprodukovatelné příkazy (PowerShell)
+
+```powershell
+cd C:\Users\Michal\Projects\MV-garage\android
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+# Když je připojen emulator (Android Studio):
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+Po změně větve používej `git fetch origin`, `git switch ...` a
+`git pull --ff-only`. Při přechodu na novou verzi **neodinstalovávej**
+aplikaci ani neprováděj Clear data: ověřujeme migraci skutečné lokální DB.

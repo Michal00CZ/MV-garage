@@ -74,12 +74,24 @@ interface ServiceDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertEvent(event: ServiceEvent)
+    @Update
+    suspend fun updateEvent(event: ServiceEvent): Int
+    @Query("SELECT * FROM service_events WHERE id=:id LIMIT 1")
+    suspend fun eventById(id: String): ServiceEvent?
+    @Query("DELETE FROM service_events WHERE id=:id")
+    suspend fun deleteEvent(id: String): Int
+    @Query("DELETE FROM service_actions WHERE eventId=:id")
+    suspend fun deleteActions(id: String)
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertActions(actions: List<ServiceAction>)
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertParts(parts: List<ServicePart>)
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCustom(action: ServiceCustomAction)
+    @Query("DELETE FROM service_catalog_custom WHERE ownerAccount = '' AND name IN (SELECT name FROM service_catalog_custom WHERE ownerAccount = :owner)")
+    suspend fun removeGuestDuplicates(owner: String)
+    @Query("UPDATE service_catalog_custom SET ownerAccount = :owner WHERE ownerAccount = ''")
+    suspend fun claimGuestActions(owner: String)
     @Query("SELECT * FROM service_catalog_custom WHERE ownerAccount=:owner ORDER BY name")
     fun custom(owner: String): Flow<List<ServiceCustomAction>>
     @Query("SELECT * FROM service_catalog_custom WHERE ownerAccount=:owner ORDER BY name")

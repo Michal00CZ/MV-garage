@@ -14,14 +14,17 @@ git_repo() { /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" "$@"; }
 [[ "$(git_repo branch --show-current)" == main ]] || { echo "Not on main"; exit 1; }
 git_repo diff --quiet && git_repo diff --cached --quiet || { echo "Dirty tracked tree"; exit 1; }
 git_repo fetch --quiet origin main
+if [[ $# -gt 0 ]]; then
+  [[ $# == 1 && "$1" =~ ^[0-9a-f]{40}$ && "$1" == "$(git_repo rev-parse HEAD)" ]] || { echo "Release target SHA mismatch; wait for Git sync or start a new workflow"; exit 1; }
+fi
 [[ "$(git_repo rev-parse HEAD)" == "$(git_repo rev-parse origin/main)" ]] || {
   echo "Git sync has not caught up; retry when main HEAD is synced"; exit 1;
 }
-# Do not approve a surprise migration set; only known migrations 001..012.
+# Do not approve a surprise migration set; only known migrations 001..013.
 current_files=$(git_repo ls-tree -r --name-only HEAD database/migrations)
 while IFS= read -r path; do
   case "$path" in
-    database/migrations/00[1-9]_*.sql|database/migrations/010_auth_request_rate_limits.sql|database/migrations/011_vehicle_explicit_import.sql|database/migrations/012_energy_fueling_receipts.sql) ;;
+    database/migrations/00[1-9]_*.sql|database/migrations/010_auth_request_rate_limits.sql|database/migrations/011_vehicle_explicit_import.sql|database/migrations/012_energy_fueling_receipts.sql|database/migrations/013_service_actions_catalog.sql) ;;
     *) echo "Unexpected migration $path"; exit 1;;
   esac
 done <<< "$current_files"
@@ -29,6 +32,7 @@ done <<< "$current_files"
 # Require that previous database migrations 001-010 were approved already, or 011 approved.
 approved=$(cat "$STACK/approved-migrations-tree" 2>/dev/null || true)
 current=$(git_repo rev-parse HEAD:database/migrations)
+[[ "$(git_repo rev-parse HEAD:database/migrations)" == "$(git_repo rev-parse 5d514fd50ec224104a86294d023d66834ceb7798:database/migrations)" ]] || { echo "Unreviewed migration tree; explicit migration release required" >&2; exit 1; }
 previous=$(git_repo rev-parse HEAD:database/migrations/010_auth_request_rate_limits.sql)
 [[ -n "$approved" ]] || { echo "No migration approval state"; exit 1; }
 # The existing DEV database is known to have 001..010; validate using the schema.
@@ -77,7 +81,7 @@ elif [[ "$energy" != t || "$receipt" != t ]]; then
 fi
 docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" <<'SQL'
 GRANT SELECT, INSERT, UPDATE ON vehicle_energy_sources TO mv_garage_api;
-GRANT SELECT, INSERT ON fuel_receipts TO mv_garage_api;
+GRANT SELECT, INSERT, UPDATE ON fuel_receipts TO mv_garage_api;
 SQL
 # Migration 011 was applied by mvpostgres; grant the API role narrow rights
 # on the new mapping table. Idempotent and limited to this single relation.
@@ -90,6 +94,54 @@ SELECT
   has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'SELECT') AND
   has_table_privilege('mv_garage_api', 'public.vehicle_local_origins', 'INSERT') AS permissions_ok;
 SQL
+# Migration 013 is applied to DEV after a verified backup, before approval.
+service_state=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
+  (to_regclass('public.service_custom_actions') IS NOT NULL)::int::text ||
+  (to_regclass('public.service_record_actions') IS NOT NULL)::int::text ||
+  (to_regclass('public.service_record_action_parts') IS NOT NULL)::int::text")
+if [[ "$service_state" == 000 ]]; then
+  BACKUP=/opt/mvserver/backups/mv-garage/dev-service-$(date -u +%Y%m%dT%H%M%SZ).dump
+  install -d -m 700 /opt/mvserver/backups/mv-garage
+  docker exec mv-postgres-dev pg_dump -U mvpostgres -d "$DB" -Fc > "$BACKUP"
+  test -s "$BACKUP"
+  docker exec -i mv-postgres-dev pg_restore --list < "$BACKUP" >/dev/null
+  chmod 600 "$BACKUP"
+  echo "Verified DEV service backup: $BACKUP"
+  docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" < "$REPO/database/migrations/013_service_actions_catalog.sql"
+elif [[ "$service_state" != 111 ]]; then
+  echo "Partial DEV service schema detected ($service_state); refusing deployment" >&2
+  exit 1
+fi
+service_schema=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
+  (to_regclass('public.service_custom_actions') IS NOT NULL) AND
+  (to_regclass('public.service_record_actions') IS NOT NULL) AND
+  (to_regclass('public.service_record_action_parts') IS NOT NULL) AND
+  EXISTS(SELECT 1 FROM information_schema.columns WHERE
+    table_schema='public' AND table_name='service_records' AND column_name='place') AND
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.service_record_actions'::regclass
+    AND tgname='guard_service_actions_workshop' AND NOT tgisinternal) AND
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.service_record_action_parts'::regclass
+    AND tgname='guard_service_parts_workshop' AND NOT tgisinternal)")
+[[ "$service_schema" == t ]] || { echo "DEV service schema 013 incomplete" >&2; exit 1; }
+# Rollback-only SQL regression; leaves no test records in DEV.
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" < "$REPO/database/tests/013_service_actions_catalog_smoke.sql"
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" <<'SQL'
+GRANT SELECT, INSERT, UPDATE ON public.service_custom_actions TO mv_garage_api;
+GRANT SELECT, INSERT ON public.service_records TO mv_garage_api;
+GRANT SELECT, INSERT ON public.service_record_actions, public.service_record_action_parts TO mv_garage_api;
+SQL
+service_access=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
+  has_table_privilege('mv_garage_api','public.service_custom_actions','SELECT') AND
+  has_table_privilege('mv_garage_api','public.service_custom_actions','INSERT') AND
+  has_table_privilege('mv_garage_api','public.service_custom_actions','UPDATE') AND
+  has_table_privilege('mv_garage_api','public.service_records','SELECT') AND
+  has_table_privilege('mv_garage_api','public.service_records','INSERT') AND
+  has_table_privilege('mv_garage_api','public.service_record_actions','SELECT') AND
+  has_table_privilege('mv_garage_api','public.service_record_actions','INSERT') AND
+  has_table_privilege('mv_garage_api','public.service_record_action_parts','SELECT') AND
+  has_table_privilege('mv_garage_api','public.service_record_action_parts','INSERT')")
+[[ "$service_access" == t ]] || { echo "DEV service API grants incomplete" >&2; exit 1; }
+
 # Approve only the now-validated migration tree for DEV. No PROD approval.
 printf '%s\n' "$current" > "$STACK/approved-migrations-tree.tmp"
 chmod 600 "$STACK/approved-migrations-tree.tmp"
@@ -97,4 +149,13 @@ mv -f "$STACK/approved-migrations-tree.tmp" "$STACK/approved-migrations-tree"
 echo "DEV migration approved, starting existing deployment service"
 systemctl start mv-garage-deploy.service
 systemctl is-failed --quiet mv-garage-deploy.service && { echo "Deploy failed"; exit 1; }
-echo "DEV release task finished; inspect service journal for resulting revision"
+# Verify the newly deployed image actually exposes all service endpoints.
+docker exec mv-garage-api-dev python -c "from app.main import app; routes={(r.path,m) for r in app.routes for m in (r.methods or set())}; assert {('/vehicles/{vehicle_id}/metadata','POST'),('/service/catalog','GET'),('/service/catalog','POST'),('/service/sync','GET'),('/service/sync','POST')} <= routes"
+HEAD=$(git_repo rev-parse HEAD)
+[[ "$(cat "$STACK/deployed-commit")" == "$HEAD" ]] || { echo "DEV deployment state mismatch"; exit 1; }
+image=$(docker inspect -f '{{.Config.Image}}' mv-garage-api-dev)
+image_sha=${image#mv-garage-api:}
+[[ "$image_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+git_repo diff --quiet "$image_sha" "$HEAD" -- backend/app/ backend/requirements.txt || { echo "DEV backend differs from HEAD"; exit 1; }
+MV_GARAGE_E2E_IMAGE="$image" python3 "$REPO/backend/scripts/dev_service_e2e.py"
+echo "DEV release and authenticated E2E finished"

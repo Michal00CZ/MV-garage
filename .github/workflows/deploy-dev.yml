@@ -7,11 +7,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: mv-garage-dev-deploy
+  group: mv-garage-release
   cancel-in-progress: false
 
 jobs:
   deploy-dev:
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, mv-garage]
     environment: development
     timeout-minutes: 20
@@ -21,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(id -un)" = mvgactions
-          sudo -n /usr/local/sbin/mv-garage-dev-release
+          sudo -n /usr/local/sbin/mv-garage-dev-release "$GITHUB_SHA"
       - name: Show deployment outcome
         if: always()
         shell: bash

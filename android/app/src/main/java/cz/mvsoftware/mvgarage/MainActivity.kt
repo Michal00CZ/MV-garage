@@ -29,16 +29,24 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.room.Room
 import cz.mvsoftware.mvgarage.data.GarageDatabase
+import cz.mvsoftware.mvgarage.data.GarageDatabaseProvider
 import cz.mvsoftware.mvgarage.data.VehicleRepository
 import cz.mvsoftware.mvgarage.data.FuelRepository
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        val db = Room.databaseBuilder(applicationContext, GarageDatabase::class.java, "mvgarage.db")
-            .addMigrations(GarageDatabase.MIGRATION_1_2, GarageDatabase.MIGRATION_2_3, GarageDatabase.MIGRATION_3_4, GarageDatabase.MIGRATION_4_5, GarageDatabase.MIGRATION_5_6, GarageDatabase.MIGRATION_6_7, GarageDatabase.MIGRATION_7_8, GarageDatabase.MIGRATION_8_9, GarageDatabase.MIGRATION_9_10).build()
-        val factory = GarageViewModelFactory(VehicleRepository(db.vehicleDao()), FuelRepository(db.fuelDao(), db.vehicleDao()), cz.mvsoftware.mvgarage.data.ServiceRepository(db, db.serviceDao(), db.vehicleDao()), db.expenseDao(), db.incomeDao(), db.recordCategoryDao())
+        val db = GarageDatabaseProvider.open(applicationContext)
+        ReminderScheduler.register(applicationContext)
+        val odometer = cz.mvsoftware.mvgarage.data.OdometerValidator(db.odometerDao())
+        val factory = GarageViewModelFactory(
+            VehicleRepository(db, db.vehicleDao()),
+            FuelRepository(db, db.fuelDao(), db.vehicleDao(), odometer),
+            cz.mvsoftware.mvgarage.data.ServiceRepository(db, db.serviceDao(), db.vehicleDao(), odometer),
+            db.expenseDao(), db.incomeDao(), db.recordCategoryDao(), db, odometer, applicationContext
+        )
         val auth = AuthClient(applicationContext)
         setContent {
             LaunchedEffect(Unit) { auth.restore() }
@@ -68,6 +76,7 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var make by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
+    var photoPath by remember { mutableStateOf("") }
     var addError by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var addEnergy by remember { mutableStateOf("PETROL") }
@@ -97,6 +106,14 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
+            if (vehicles.isEmpty()) {
+                item {
+                    GarageEmptyState(
+                        "V garáži zatím nic není",
+                        "Přidej své první vozidlo. Jeho záznamy pak budou dostupné i offline."
+                    )
+                }
+            }
             items(vehicles, key = { it.id }) { vehicle ->
                 Card(
                     modifier = Modifier.fillMaxWidth().height(110.dp)
@@ -108,6 +125,10 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
+                        if (vehicle.photoPath.isNotBlank()) {
+                            VehiclePhotoPreview(vehicle.photoPath, Modifier.size(74.dp))
+                            Spacer(Modifier.width(10.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(vehicle.name, style = MaterialTheme.typography.titleLarge,
                                 maxLines = 1)
@@ -131,6 +152,9 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                             )
                             if (!vehicle.canInteract) {
                                 Text("Uzamčeno · tarif", color = Color.Gray)
+                            } else if (vehicle.detailsDirty && vehicle.serverId != null) {
+                                Text("Neodeslaná úprava", color = Color(0xFFFFC56D),
+                                    style = MaterialTheme.typography.labelSmall)
                             }
                             if (vehicle.isPrimary) {
                                 Spacer(Modifier.height(5.dp))
@@ -172,11 +196,15 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Všechna vozidla budou zachována. Ve Free je aktivní jen primární vozidlo.",
                         style = MaterialTheme.typography.bodySmall)
+                    VehiclePhotoControls(photoPath) { photoPath = it }
                     OutlinedTextField(name, { name = it },
+                        keyboardOptions = CzechTextKeyboardOptions,
                         label = { Text("Název *") }, singleLine = true)
                     OutlinedTextField(make, { make = it },
+                        keyboardOptions = CzechTextKeyboardOptions,
                         label = { Text("Značka") }, singleLine = true)
                     OutlinedTextField(model, { model = it },
+                        keyboardOptions = CzechTextKeyboardOptions,
                         label = { Text("Model") }, singleLine = true)
                     var primaryMenu by remember { mutableStateOf(false) }
                     Box {
@@ -240,13 +268,14 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
                 TextButton(enabled = name.isNotBlank() && energySetup.isValid() && !adding, onClick = {
                     adding = true
                     addError = false
-                    vm.addVehicle(name, make, model, energySetup) { success ->
+                    vm.addVehicle(name, make, model, energySetup, photoPath) { success ->
                         adding = false
                         if (success) {
                             showAdd = false
                             name = ""
                             make = ""
                             model = ""
+                            photoPath = ""
                         } else {
                             addError = true
                         }
@@ -263,10 +292,37 @@ internal fun GarageScreen(vm: GarageViewModel, onOpen: (String) -> Unit) {
 }
 
 @Composable
-internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit) {
+internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> Unit,
+    auth: AuthClient, onSyncRequested: () -> Unit,
+    onDocuments: () -> Unit, onReminders: () -> Unit, onStats: () -> Unit) {
     val vehicleFlow = remember(id) { vm.observeVehicle(id) }
     val vehicle by vehicleFlow.collectAsStateWithLifecycle(initialValue = null)
     var editing by remember(id) { mutableStateOf(false) }
+    var confirmDelete by remember(id) { mutableStateOf(false) }
+    var deleting by remember(id) { mutableStateOf(false) }
+    var deleteError by remember(id) { mutableStateOf(false) }
+    var resolveOpen by remember(id) { mutableStateOf(false) }
+    var resolveBusy by remember(id) { mutableStateOf(false) }
+    var resolveError by remember(id) { mutableStateOf("") }
+    val resolveScope=rememberCoroutineScope()
+    fun resolveConflict(keepLocal: Boolean) {
+        resolveBusy=true; resolveError=""
+        resolveScope.launch {
+            try {
+                val current=vehicle ?: throw IllegalStateException("Vozidlo není dostupné.")
+                val server=auth.listRemoteVehicles().firstOrNull {
+                    it.serverId==current.serverId
+                } ?: throw IllegalStateException("Serverové vozidlo nebylo nalezeno.")
+                if (!vm.resolveMetadataConflict(server,keepLocal)) {
+                    throw IllegalStateException("Konflikt nelze vyřešit pro toto vozidlo.")
+                }
+                resolveOpen=false
+                if (keepLocal) onSyncRequested()
+            } catch (e: Exception) {
+                resolveError=e.message ?: "Porovnání serverové verze se nezdařilo."
+            } finally { resolveBusy=false }
+        }
+    }
     BackHandler(onBack = { if (editing) editing = false else onBack() })
 
     Column(
@@ -285,6 +341,9 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
         } else {
             Text("Detail vozidla", style = MaterialTheme.typography.headlineLarge)
             Text(item.name, style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            if (item.photoPath.isNotBlank()) {
+                VehiclePhotoPreview(item.photoPath, Modifier.fillMaxWidth().height(220.dp))
+            }
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF171717))) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -300,11 +359,92 @@ internal fun VehicleDetailScreen(vm: GarageViewModel, id: String, onBack: () -> 
                     Text("Primární vozidlo", color = Color(0xFFE83A32))
                 }
             }
+            if (item.detailsDirty && item.serverId != null) {
+                Text("Místní úpravy čekají na synchronizaci.",
+                    color = Color(0xFFFFC56D),
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { resolveOpen = true },
+                    enabled = item.canInteract,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text("Porovnat a vyřešit změny")
+                }
+            }
+            if (resolveError.isNotBlank()) GarageErrorMessage(resolveError)
             Button(onClick = { editing = true }, enabled = item.canInteract, modifier = Modifier.fillMaxWidth()) {
                 Text("Upravit údaje vozidla")
             }
+            Button(onClick=onDocuments,enabled=item.canInteract,modifier=Modifier.fillMaxWidth()) {
+                Text("Dokumenty vozidla")
+            }
+            Button(onClick=onReminders,enabled=item.canInteract,modifier=Modifier.fillMaxWidth()) {
+                Text("Servisní připomínky")
+            }
+            Button(onClick=onStats,enabled=item.canInteract,modifier=Modifier.fillMaxWidth()) {
+                Text("Statistiky a náklady")
+            }
+            if (item.canInteract && item.serverId == null) {
+                OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Odstranit vozidlo", color = MaterialTheme.colorScheme.error)
+                }
+            } else if (item.serverId != null) {
+                Text("Serverově synchronizované vozidlo nelze odstranit bez podpory backendu.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (deleteError) Text("Vozidlo se nepodařilo odstranit.",
+                color = MaterialTheme.colorScheme.error)
         }
     }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!deleting) confirmDelete = false },
+            title = { Text("Opravdu odstranit vozidlo?") },
+            text = { Text("Smazáním vozidla nevratně odstraníš také všechna jeho " +
+                "tankování, servisní záznamy, příjmy a výdaje. Akci nelze vrátit.") },
+            confirmButton = {
+                TextButton(enabled = !deleting, onClick = {
+                    deleting = true
+                    vm.deleteVehicle(id) { ok ->
+                        deleting = false
+                        confirmDelete = false
+                        if (ok) {
+                            onBack()
+                        } else deleteError = true
+                    }
+                }) { Text("Nevratně odstranit", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { confirmDelete = false }) {
+                    Text("Zrušit")
+                }
+            }
+        )
+    }
+    if (resolveOpen) {
+        AlertDialog(
+            onDismissRequest={ if(!resolveBusy) resolveOpen=false },
+            title={Text("Které údaje zachovat?")},
+            text={Text("Server může obsahovat změny z jiného zařízení. " +
+                "„Ponechat místní“ nastaví místní údaje pro bezpečné odeslání. " +
+                "„Přijmout server“ zahodí místní úpravy názvu, SPZ a dalších údajů. " +
+                "Záznamy tankování, servisu a dokumenty se tím nemažou.")},
+            confirmButton={
+                TextButton(enabled=!resolveBusy,onClick={resolveConflict(true)}) {
+                    Text("Ponechat místní")
+                }
+            },
+            dismissButton={
+                Row {
+                    TextButton(enabled=!resolveBusy,onClick={resolveConflict(false)}) {
+                        Text("Přijmout server")
+                    }
+                    TextButton(enabled=!resolveBusy,onClick={resolveOpen=false}) {
+                        Text("Zrušit")
+                    }
+                }
+            }
+        )
+    }
+
 }
 
 @Composable
@@ -328,6 +468,7 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
     var fuel by remember(vehicle.id) { mutableStateOf(vehicle.fuelType) }
     var km by remember(vehicle.id) { mutableStateOf(vehicle.odometerKm.toString()) }
     var notes by remember(vehicle.id) { mutableStateOf(vehicle.notes) }
+    var photoPath by remember(vehicle.id) { mutableStateOf(vehicle.photoPath) }
     var primaryEnergy by remember(vehicle.id) { mutableStateOf(vehicle.fuelType.uppercase().takeIf { it in setOf("PETROL","DIESEL","LPG","CNG","ELECTRICITY","HYDROGEN","OTHER") } ?: "PETROL") }
     var secondaryEnergy by remember(vehicle.id) { mutableStateOf(vehicle.secondaryFuelType) }
     var capacity by remember(vehicle.id) { mutableStateOf(if (vehicle.primaryCapacityMilli > 0) (vehicle.primaryCapacityMilli / 1000.0).toString() else "") }
@@ -348,11 +489,15 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         parsedYear in 1886..2100) && parsedKm != null && parsedKm >= 0 && validVin
 
     Text("Upravit vozidlo", style = MaterialTheme.typography.headlineMedium)
-    OutlinedTextField(name, { name = it }, label = { Text("Název vozidla *") },
+    VehiclePhotoControls(photoPath) { photoPath = it }
+    OutlinedTextField(name, { name = it },
+        keyboardOptions = CzechTextKeyboardOptions, label = { Text("Název vozidla *") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(make, { make = it }, label = { Text("Značka") },
+    OutlinedTextField(make, { make = it },
+        keyboardOptions = CzechTextKeyboardOptions, label = { Text("Značka") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(model, { model = it }, label = { Text("Model") },
+    OutlinedTextField(model, { model = it },
+        keyboardOptions = CzechTextKeyboardOptions, label = { Text("Model") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(plate, { plate = it }, label = { Text("SPZ") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -363,6 +508,7 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(engine, { engine = it }, label = { Text("Motorizace") },
+        keyboardOptions = CzechTextKeyboardOptions,
         modifier = Modifier.fillMaxWidth())
     Text("Zdroje energie (1–2)", style = MaterialTheme.typography.titleMedium)
     val energyOptions = listOf("PETROL" to "Benzín", "DIESEL" to "Nafta",
@@ -432,6 +578,7 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(notes, { notes = it }, label = { Text("Poznámky") },
+        keyboardOptions = CzechTextKeyboardOptions,
         minLines = 2, modifier = Modifier.fillMaxWidth())
     if (error) Text("Údaje se nepodařilo uložit.", color = MaterialTheme.colorScheme.error)
     Button(
@@ -440,10 +587,15 @@ private fun VehicleEditor(vehicle: VehicleEntity, vm: GarageViewModel, onSaved: 
         onClick = {
             saving = true
             vm.saveVehicle(vehicle.id, name, make, model, plate, normalizedVin,
-                parsedYear, engine, primaryEnergy, parsedKm ?: 0L, notes) { ok ->
+                parsedYear, engine, primaryEnergy, parsedKm ?: 0L, notes, photoPath) { ok ->
                 saving = false
                 error = !ok
-                if (ok) onSaved()
+                if (ok) {
+                    if (vehicle.photoPath.isNotBlank() && vehicle.photoPath != photoPath) {
+                        java.io.File(vehicle.photoPath).delete()
+                    }
+                    onSaved()
+                }
             }
         }
     ) { Text(if (saving) "Ukládám…" else "Uložit změny") }

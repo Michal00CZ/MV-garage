@@ -53,7 +53,8 @@ private fun CompactServiceField(
         textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(
-            keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text
+            keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text,
+            hintLocales = if (numeric) null else androidx.compose.ui.text.intl.LocaleList("cs-CZ")
         ),
         modifier = modifier.height(38.dp)
             .background(colors.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
@@ -91,26 +92,47 @@ private class DraftAction(name: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit, onSaved: () -> Unit = {}) {
+fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
+    onSaved: () -> Unit = {},
+    editing: cz.mvsoftware.mvgarage.data.ServiceWithActions? = null) {
+    val editedTime = editing?.event?.performedAt?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    }
     val vehicle by vm.observeVehicle(vehicleId).collectAsStateWithLifecycle(initialValue = null)
     val custom by vm.customServiceActions().collectAsStateWithLifecycle(initialValue = emptyList())
-    var date by remember { mutableStateOf(LocalDate.now().toString()) }
-    var time by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
-    var km by remember { mutableStateOf("") }
-    var place by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var date by remember(editing?.event?.id) { mutableStateOf(editedTime?.toLocalDate()?.toString() ?: LocalDate.now().toString()) }
+    var time by remember(editing?.event?.id) { mutableStateOf(editedTime?.toLocalTime()?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
+    var km by remember(editing?.event?.id) { mutableStateOf(editing?.event?.odometerKm?.toString().orEmpty()) }
+    var place by remember(editing?.event?.id) { mutableStateOf(editing?.event?.place.orEmpty()) }
+    var note by remember(editing?.event?.id) { mutableStateOf(editing?.event?.note.orEmpty()) }
     var newName by remember { mutableStateOf("") }
     var addingCustom by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
-    val actions = remember { mutableStateListOf<DraftAction>() }
+    val actions = remember(editing?.event?.id) {
+        mutableStateListOf<DraftAction>().apply {
+            editing?.actions?.sortedBy { it.action.position }?.forEach { item ->
+                add(DraftAction(item.action.catalogName).apply {
+                    price = money(item.action.finalPriceCents)
+                    manual = item.action.manualPrice
+                    item.parts.sortedBy { it.position }.forEach { part ->
+                        parts.add(DraftPart().apply {
+                            name = part.label
+                            quantity = part.amount
+                            this.price = money(part.priceCents)
+                        })
+                    }
+                })
+            }
+        }
+    }
     val catalog = (STANDARD_SERVICE_ACTIONS + custom.map { it.name }).distinct().sorted()
     val grandTotal = actions.mapNotNull { it.finalPrice() }.sum()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Nový servis", style = MaterialTheme.typography.headlineSmall)
+        Text(if (editing != null) "Upravit servis" else "Nový servis", style = MaterialTheme.typography.headlineSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(date, { date = it }, label = { Text("Datum (RRRR-MM-DD)") },
                 singleLine = true, modifier = Modifier.weight(1.3f))
@@ -120,8 +142,10 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
         OutlinedTextField(km, { km = it }, label = { Text("Tachometr (km)") },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(place, { place = it }, label = { Text("Místo / servis") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(note, { note = it }, label = { Text("Poznámka") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(place, { place = it }, label = { Text("Místo / servis") },
+            keyboardOptions=CzechTextKeyboardOptions, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(note, { note = it }, label = { Text("Poznámka") },
+            keyboardOptions=CzechTextKeyboardOptions, modifier = Modifier.fillMaxWidth())
         Text("Servisní úkony", style = MaterialTheme.typography.titleLarge)
         actions.forEachIndexed { index, action ->
             Card(Modifier.fillMaxWidth()) {
@@ -199,7 +223,8 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                             onValueChange = { search = it },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            label = { Text("Hledat servisní úkon") }
+                            label = { Text("Hledat servisní úkon") },
+                            keyboardOptions = CzechTextKeyboardOptions
                         )
                         TextButton(onClick = {
                             newName = search.trim()
@@ -236,13 +261,13 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
         }
         if (addingCustom) {
             OutlinedTextField(newName, { newName = it }, label = { Text("Název vlastního úkonu") },
-                modifier = Modifier.fillMaxWidth())
+                keyboardOptions=CzechTextKeyboardOptions,modifier = Modifier.fillMaxWidth())
             Button(onClick = {
                 val name = newName.trim()
                 if (name.isNotEmpty()) {
                     vm.addCustomServiceAction(name) { ok ->
                         if (ok) { actions.add(DraftAction(name)); addingCustom = false; newName = "" }
-                        else error = "Vlastní úkon se nepodařilo uložit (vyžaduje přihlášení)."
+                        else error = "Vlastní úkon se nepodařilo uložit. Zkontroluj název a zkus to znovu."
                     }
                 }
             }) { Text("Uložit vlastní úkon") }
@@ -267,15 +292,32 @@ fun ServiceEntryPage(vm: GarageViewModel, vehicleId: String, onBack: () -> Unit,
                 invalidPrice -> error = "Některá cena není platná."
                 else -> {
                     saving = true; error = ""
-                    vm.addService(vehicleId, d, t, odometer, place, note,
-                        actions.map { a -> ServiceDraftAction(a.name, a.finalPrice(), a.manual,
-                            a.parts.map { p -> ServiceDraftPart(p.name, p.quantity, cents(p.price)) }) }) { ok ->
+                    val draft = actions.map { a ->
+                        ServiceDraftAction(a.name, a.finalPrice(), a.manual,
+                            a.parts.map { p ->
+                                ServiceDraftPart(p.name, p.quantity, cents(p.price))
+                            })
+                    }
+                    val resultHandler: (cz.mvsoftware.mvgarage.data.RecordSaveResult) -> Unit = { result ->
                         saving = false
-                        if (ok) { onSaved(); onBack() } else error = "Servis se nepodařilo uložit."
+                        if (result == cz.mvsoftware.mvgarage.data.RecordSaveResult.Saved) {
+                            onSaved()
+                            onBack()
+                        } else error = recordSaveMessage(result, odometer, "Servis se nepodařilo uložit.")
+                    }
+                    if (editing == null) {
+                        vm.addService(vehicleId, d, t, odometer, place, note, draft, resultHandler)
+                    } else {
+                        val at = d.atTime(t).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        vm.updateServiceRecord(
+                            editing.event.copy(performedAt = at, odometerKm = odometer,
+                                place = place.trim(), note = note.trim()),
+                            draft, resultHandler
+                        )
                     }
                 }
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Ukládám…" else "Uložit servis") }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Ukládám…" else if (editing != null) "Uložit změny" else "Uložit servis") }
         TextButton(onClick = onBack) { Text("Zpět") }
     }
 }

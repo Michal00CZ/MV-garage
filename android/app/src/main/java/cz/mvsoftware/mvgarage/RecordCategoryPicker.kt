@@ -36,6 +36,7 @@ fun RecordCategoryPicker(
                 if (creating) {
                     OutlinedTextField(name, { name = it; error = "" },
                         label = { Text("Název vlastního druhu") },
+                        keyboardOptions=CzechTextKeyboardOptions,
                         modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Button(
                         enabled = !saving && name.trim().isNotEmpty(),
@@ -60,6 +61,7 @@ fun RecordCategoryPicker(
                 } else {
                     OutlinedTextField(search, { search = it },
                         label = { Text("Hledat druh $kindLabel") },
+                        keyboardOptions=CzechTextKeyboardOptions,
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = {
                         name = search.trim()

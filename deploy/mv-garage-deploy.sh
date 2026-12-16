@@ -15,24 +15,37 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 [[ -s "$APPROVED" ]] || die "Missing migration approval. No deployment."
 COMMIT=$(git_repo rev-parse HEAD)
 PREVIOUS=$(cat "$STATE" 2>/dev/null || true)
-[[ "$COMMIT" != "$PREVIOUS" ]] || { echo "Already deployed: $COMMIT"; exit 0; }
+[[ "$(git_repo branch --show-current)" == main ]] || die "Not on main"
+git_repo diff --quiet && git_repo diff --cached --quiet || die "Dirty checkout"
+[[ "$COMMIT" == "$(git_repo rev-parse origin/main)" ]] || die "Checkout is not synchronized to origin/main"
 CURRENT_TREE=$(git_repo rev-parse "$COMMIT:database/migrations")
 APPROVED_TREE=$(cat "$APPROVED")
 [[ "$CURRENT_TREE" == "$APPROVED_TREE" ]] || die "Database migrations not approved. Apply and verify manually; then run mv-garage-release approve-migrations."
-if [[ -n "$PREVIOUS" ]] && git_repo diff --quiet "$PREVIOUS" "$COMMIT" -- backend/; then
-  echo "No backend changes; moving deployed revision."
-  printf '%s\n' "$COMMIT" > "$STATE"
-  exit 0
-fi
 OLD_IMAGE=$(/usr/bin/docker inspect --format '{{.Config.Image}}' mv-garage-api-dev 2>/dev/null || true)
-NEW_IMAGE="mv-garage-api:$COMMIT"
-echo "Building: $NEW_IMAGE"
-/usr/bin/docker build -f "$STACK/Dockerfile" -t "$NEW_IMAGE" "$REPO"
+IMAGE_SHA=${OLD_IMAGE#mv-garage-api:}
+# Trust the actual running image, not a possibly stale bookkeeping file.
+if [[ "$IMAGE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+   git_repo cat-file -e "$IMAGE_SHA^{commit}" &&
+   git_repo diff --quiet "$IMAGE_SHA" "$COMMIT" -- backend/app/ backend/requirements.txt &&
+   curl -fsS --max-time 4 "$HEALTH" | grep -q '"status":"ok"'; then
+  NEW_IMAGE="$OLD_IMAGE"
+else
+  NEW_IMAGE="mv-garage-api:$COMMIT"
+fi
+echo "Building or reusing: $NEW_IMAGE"
+if [[ "$NEW_IMAGE" != "$OLD_IMAGE" ]]; then
+BUILD_DIR=$(mktemp -d /tmp/mv-garage-release.XXXXXX)
+trap 'rm -rf "$BUILD_DIR"' EXIT
+git_repo archive "$COMMIT" | tar -x -C "$BUILD_DIR"
+/usr/bin/docker build -f "$STACK/Dockerfile" -t "$NEW_IMAGE" "$BUILD_DIR"
 /usr/bin/docker run --rm --network none --entrypoint python "$NEW_IMAGE" -m compileall -q /app/app
+fi
 echo "Deploying: $NEW_IMAGE"
 cd "$STACK"
 export MV_GARAGE_IMAGE="$NEW_IMAGE"
-/usr/bin/docker compose up -d --no-build
+SERVICE=$(/usr/bin/docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' mv-garage-api-dev)
+[[ -n "$SERVICE" && "$SERVICE" != "<no value>" ]] || die "Unknown DEV Compose service"
+/usr/bin/docker compose up -d --no-build --no-deps "$SERVICE"
 SUCCESS=0
 for i in $(seq 1 30); do
   RUNNING_IMAGE=$(/usr/bin/docker inspect --format '{{.Config.Image}}' mv-garage-api-dev 2>/dev/null || true)
@@ -47,7 +60,7 @@ done
 if [[ "$SUCCESS" != 1 ]]; then
   echo "ERROR: health check failed; attempting rollback" >&2
   if [[ -n "$OLD_IMAGE" ]] && /usr/bin/docker image inspect "$OLD_IMAGE" >/dev/null 2>&1; then
-    MV_GARAGE_IMAGE="$OLD_IMAGE" /usr/bin/docker compose up -d --no-build || true
+    MV_GARAGE_IMAGE="$OLD_IMAGE" /usr/bin/docker compose up -d --no-build --no-deps "$SERVICE" || true
   fi
   exit 1
 fi

@@ -9,6 +9,12 @@ on:
       - 'deploy/**'
       - '.github/workflows/deploy-full.yml'
   workflow_dispatch:
+    inputs:
+      promote_prod:
+        description: 'Po úspěšném DEV testu výslovně povolit PROD promotion'
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -18,7 +24,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements-dev.txt
+      - run: PYTHONPATH=backend python -m pytest backend/tests -q
+      - run: |
+          for script in deploy/*.sh deploy/mv-garage-release; do bash -n "$script" || exit 1; done
   dev:
+    needs: checks
     runs-on: [self-hosted, linux, x64, mv-garage]
     timeout-minutes: 20
     steps:
@@ -30,7 +49,7 @@ jobs:
           # Server Git-sync timer may lag behind a GitHub push.
           # Keep the guarded release hook; retry rather than bypassing its checks.
           for attempt in $(seq 1 18); do
-            if sudo -n /usr/local/sbin/mv-garage-dev-release; then
+            if sudo -n /usr/local/sbin/mv-garage-dev-release "$GITHUB_SHA"; then
               echo "DEV deployment completed"
               exit 0
             fi
@@ -41,7 +60,10 @@ jobs:
           exit 1
 
   prod:
+    # Never promote to production on an ordinary push/merge.
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_prod == true
     needs: dev
+    environment: production
     runs-on: [self-hosted, linux, x64, mv-garage]
     timeout-minutes: 20
     steps:
@@ -50,7 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(id -un)" = mvgactions
-          sudo -n /usr/local/sbin/mv-garage-prod-release
+          test "$GITHUB_REF" = refs/heads/main
+          sudo -n /usr/local/sbin/mv-garage-prod-release "$GITHUB_SHA"
           # An unauthenticated vehicle listing must be rejected by the live PROD API.
           code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://mvgarage-api.mvsoftware.cz/vehicles)
           test "$code" = 401 || { echo "Unexpected /vehicles response: $code" >&2; exit 1; }
