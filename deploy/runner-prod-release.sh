@@ -162,12 +162,15 @@ service_schema=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvp
 [[ "$service_schema" == t ]] || { echo "PROD service schema 013 incomplete" >&2; exit 1; }
 docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" <<'SQL'
 GRANT SELECT, INSERT, UPDATE ON public.service_custom_actions TO mv_garage_prod_api;
+GRANT SELECT, INSERT ON public.service_records TO mv_garage_prod_api;
 GRANT SELECT, INSERT ON public.service_record_actions, public.service_record_action_parts TO mv_garage_prod_api;
 SQL
 service_access=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
   has_table_privilege('mv_garage_prod_api','public.service_custom_actions','SELECT') AND
   has_table_privilege('mv_garage_prod_api','public.service_custom_actions','INSERT') AND
   has_table_privilege('mv_garage_prod_api','public.service_custom_actions','UPDATE') AND
+  has_table_privilege('mv_garage_prod_api','public.service_records','SELECT') AND
+  has_table_privilege('mv_garage_prod_api','public.service_records','INSERT') AND
   has_table_privilege('mv_garage_prod_api','public.service_record_actions','SELECT') AND
   has_table_privilege('mv_garage_prod_api','public.service_record_actions','INSERT') AND
   has_table_privilege('mv_garage_prod_api','public.service_record_action_parts','SELECT') AND
