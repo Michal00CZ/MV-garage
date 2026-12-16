@@ -12,11 +12,11 @@ class ServiceRepository(
     private val odometer: OdometerValidator
 ) {
     fun observe(id: String) = dao.observe(id)
-    suspend fun snapshot(): List<ServiceWithActions> {
+    suspend fun snapshot(): List<ServiceWithActions> = db.withTransaction {
         val actions = dao.allActions()
         val partsByAction = dao.allParts().groupBy { it.actionId }
         val byEvent = actions.groupBy { it.eventId }
-        return dao.allEvents().map { event ->
+        dao.allEvents().map { event ->
             ServiceWithActions(event, byEvent[event.id].orEmpty().map { action ->
                 ActionWithParts(action, partsByAction[action.id].orEmpty())
             })

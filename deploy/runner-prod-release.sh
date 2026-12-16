@@ -102,7 +102,7 @@ elif [[ "$energy" != t || "$receipt" != t ]]; then
 fi
 docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" <<'SQL'
 GRANT SELECT, INSERT, UPDATE ON vehicle_energy_sources TO mv_garage_prod_api;
-GRANT SELECT, INSERT ON fuel_receipts TO mv_garage_prod_api;
+GRANT SELECT, INSERT, UPDATE ON fuel_receipts TO mv_garage_prod_api;
 SQL
 # Migration 011 was applied by mvpostgres; grant the API role narrow rights
 # on the new mapping table. Idempotent and limited to this single relation.

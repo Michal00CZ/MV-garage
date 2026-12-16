@@ -54,15 +54,18 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
     var onlineEpoch by remember { mutableIntStateOf(0) }
     DisposableEffect(context) {
         val manager=context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val reconnect = ReconnectTracker<Network>()
         val callback=object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                scope.launch { onlineEpoch++ }
-            }
             override fun onCapabilitiesChanged(network: Network,
                 capabilities: NetworkCapabilities) {
-                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                    scope.launch { onlineEpoch++ }
+                val usable = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                scope.launch {
+                    if (reconnect.changed(network, usable)) onlineEpoch++
                 }
+            }
+            override fun onLost(network: Network) {
+                scope.launch { reconnect.lost(network) }
             }
         }
         val registered=runCatching { manager.registerDefaultNetworkCallback(callback) }.isSuccess
@@ -116,22 +119,39 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
 
     suspend fun reconcileService(account: String) {
         vm.claimGuestServiceActions(account)
-        val vehicles = vm.syncSnapshot().filter { it.syncAccount == account && it.serverId != null }
-        val byLocalId = vehicles.associate { it.id to requireNotNull(it.serverId) }
-        val byServerId = vehicles.associate { requireNotNull(it.serverId) to it.id }
-        val active = vehicles.filter { it.canInteract }.map { it.id }.toSet()
+        val localVehicles = vm.syncSnapshot()
+        val plan = planServiceUploads(localVehicles, vm.serviceSnapshot(), account)
         val catalog = vm.serviceCustomSnapshot(account)
-        val remoteCustom = auth.syncServiceCatalog(account, catalog)
-        vm.acceptServiceCustom(account, remoteCustom)
-        auth.uploadServices(vm.serviceSnapshot().filter {
-            it.event.vehicleId in active && (it.event.ownerAccount.isBlank() || it.event.ownerAccount == account)
-        }, byLocalId)
-        val downloaded = auth.downloadServices(account).mapNotNull { record ->
-            byServerId[record.event.vehicleId]?.let { localId ->
-                record.copy(event=record.event.copy(vehicleId=localId))
-            }
+        // Counts only: never log account identifiers, notes or service contents.
+        android.util.Log.i("MVGarageSync", "Service local=${plan.localCount}, eligible=${plan.entries.size}, unlinked=${plan.unlinkedCount}, ownerMismatch=${plan.ownerMismatchCount}, locked=${plan.lockedCount}, catalog=${catalog.size}")
+        val failures = mutableListOf<String>()
+        suspend fun attempt(label: String, work: suspend () -> Unit) {
+            try { work() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failures += "$label: " + (e.message ?: "neznámá chyba") }
         }
-        vm.acceptServiceRemote(downloaded, active)
+        attempt("Katalog") {
+            val remoteCustom = auth.syncServiceCatalog(account, catalog)
+            vm.acceptServiceCustom(account, remoteCustom)
+        }
+        attempt("Odeslání servisu") {
+            auth.uploadServices(plan.entries, plan.byLocalId)
+        }
+        attempt("Načtení servisu") {
+            val remote = auth.downloadServices(account)
+            val downloaded = remote.mapNotNull { record ->
+                plan.byServerId[record.event.vehicleId]?.let { localId ->
+                    record.copy(event=record.event.copy(vehicleId=localId))
+                }
+            }
+            vm.acceptServiceRemote(downloaded, plan.active)
+            val remoteIds = remote.map { it.event.id }.toSet()
+            val missing = plan.entries.count { it.event.id !in remoteIds }
+            if (missing > 0) failures += "$missing servisních záznamů server nepotvrdil."
+        }
+        if (plan.unlinkedCount > 0) failures += "${plan.unlinkedCount} servisních záznamů čeká na propojení vozidla."
+        if (plan.ownerMismatchCount > 0) failures += "${plan.ownerMismatchCount} servisních záznamů patří jinému účtu; nebyly odeslány."
+        if (failures.isNotEmpty()) throw AuthFailure(failures.joinToString(" | "))
     }
 
     /**
@@ -200,7 +220,7 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         }
     }
 
-    LaunchedEffect(auth.user?.email, onlineEpoch) {
+    LaunchedEffect(auth.user?.email) {
         val account = auth.user?.email
         vm.setVisibleAccount(account)
         if (account != null) {
@@ -209,6 +229,12 @@ fun GarageShell(vm: GarageViewModel, auth: AuthClient) {
         } else {
             mergeChoices = null
             syncError = null
+        }
+    }
+    // Do not cancel a running login sync on network capability updates.
+    LaunchedEffect(onlineEpoch) {
+        if (onlineEpoch > 0) auth.user?.email?.let { account ->
+            scope.launch { syncAll(account) }
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {

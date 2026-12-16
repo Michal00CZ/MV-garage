@@ -73,3 +73,21 @@ only a minimal non-interactive owner card. No client-facing database connection.
 
 The 006 migration only provides persistence primitives. It is not production
 authorization, a completed sync protocol, or a working registration feature.
+
+### Service sync diagnostics
+
+The Android sync log tag `MVGarageSync` reports counts of local, eligible,
+unlinked, owner-mismatched and locked service records without recording their
+contents or account identifiers. The app preserves unlinked records and reports
+them as pending; it does not bypass account or vehicle access restrictions.
+Service catalog, upload and download are attempted independently, and an upload
+is checked against the returned service IDs before reporting success.
+Network retries trigger on a validated connection transition rather than every
+capability notification. The receipt upload role requires UPDATE as well as
+SELECT and INSERT because the API uses SELECT FOR UPDATE.
+
+For a real-device regression test, install the debug APK over the existing
+application without clearing storage (same package/signature), create a service
+record, verify POST /service/sync and its ID in the server GET result, and inspect
+`adb logcat -d -s MVGarageSync:I` if records remain pending. Repeat after a network
+disconnect/reconnect; check that locked and other-account vehicles stay excluded.
