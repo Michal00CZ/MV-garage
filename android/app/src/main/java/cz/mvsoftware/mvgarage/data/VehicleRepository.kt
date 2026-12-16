@@ -4,6 +4,11 @@ import cz.mvsoftware.mvgarage.RemoteEnergySource
 import cz.mvsoftware.mvgarage.RemoteVehicle
 import androidx.room.withTransaction
 
+// Older Android JSON decoding could persist JSON null as the invalid literal VIN "null".
+// Repair only this impossible VIN value; leave all valid local edits untouched.
+internal fun repairLegacyVehicleVin(vehicle: VehicleEntity): VehicleEntity =
+    if (vehicle.vin.equals("null", ignoreCase = true)) vehicle.copy(vin = "") else vehicle
+
 internal fun metadataMatchesRemote(a: VehicleEntity, r: RemoteVehicle): Boolean =
     a.name == r.name && a.make == r.make && a.model == r.model &&
     a.productionYear == r.year && a.vin == r.vin &&
@@ -26,7 +31,7 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
                     ?: v.localId?.let { dao.getById(it) }?.takeIf {
                         it.syncAccount == null || it.syncAccount == account
                     }
-                val prior = current ?: VehicleEntity(id = v.localId ?: v.serverId, name = v.name)
+                val prior = repairLegacyVehicleVin(current ?: VehicleEntity(id = v.localId ?: v.serverId, name = v.name))
                 val preserveLocal = prior.detailsDirty && !metadataMatchesRemote(prior, v)
                 val fields = if (preserveLocal) prior else prior.copy(
                     name = v.name, make = v.make, model = v.model, productionYear = v.year,
@@ -77,7 +82,7 @@ class VehicleRepository(private val db: GarageDatabase, private val dao: Vehicle
                 ?: return@withTransaction false
             if (!current.detailsDirty || !current.canInteract ||
                 current.syncAccount != account || !remote.canInteract) return@withTransaction false
-            val fields = if (keepLocal) current else current.copy(
+            val fields = if (keepLocal) repairLegacyVehicleVin(current) else current.copy(
                 name=remote.name, make=remote.make, model=remote.model,
                 productionYear=remote.year, vin=remote.vin,
                 licensePlate=remote.plate,

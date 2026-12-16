@@ -107,6 +107,15 @@ class AuthClient(context: Context) {
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
                 val result = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
                 if (status !in 200..299) {
+                    if (status == 422 && path.endsWith("/metadata")) {
+                        val details = result.optJSONArray("detail")
+                        val allowed = setOf("expected_version", "name", "make", "model", "model_year", "vin", "registration_plate", "odometer_km", "engine", "notes")
+                        val fields = (0 until (details?.length() ?: 0)).mapNotNull { i ->
+                            val loc = details?.optJSONObject(i)?.optJSONArray("loc")
+                            loc?.optString(loc.length() - 1)?.takeIf { it in allowed }
+                        }.distinct()
+                        if (fields.isNotEmpty()) throw AuthFailure("Neplatné údaje vozidla (HTTP 422): " + fields.joinToString(", "))
+                    }
                     throw AuthFailure(authHttpError(status, body, conn.contentType))
                 }
                 result
@@ -190,15 +199,16 @@ class AuthClient(context: Context) {
         val items = call("/vehicles", bearer = bearer).getJSONArray("vehicles")
         return (0 until items.length()).map { index ->
             val v = items.getJSONObject(index)
+            fun optionalText(key: String): String = if (v.isNull(key)) "" else v.optString(key)
             RemoteVehicle(
                 serverId = v.getString("id"),
                 localId = v.optString("local_id").takeUnless { it.isBlank() || it == "null" },
-                name = v.getString("name"), make = v.optString("make"),
-                model = v.optString("model"),
+                name = v.getString("name"), make = optionalText("make"),
+                model = optionalText("model"),
                 year = if (v.isNull("model_year")) null else v.optInt("model_year"),
-                vin = v.optString("vin"), plate = v.optString("registration_plate"),
-                kilometers = v.optLong("odometer_km"), engine = v.optString("engine"),
-                fuel = v.optString("fuel_type"), notes = v.optString("notes"),
+                vin = optionalText("vin"), plate = optionalText("registration_plate"),
+                kilometers = v.optLong("odometer_km"), engine = optionalText("engine"),
+                fuel = optionalText("fuel_type"), notes = optionalText("notes"),
                 isPrimary = v.optBoolean("is_primary"),
                 canInteract = v.optBoolean("owner_can_interact"),
                 version = v.optLong("version")

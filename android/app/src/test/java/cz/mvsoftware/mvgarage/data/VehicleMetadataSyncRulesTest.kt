@@ -23,4 +23,12 @@ class VehicleMetadataSyncRulesTest {
         val guest=car().copy(serverId=null,syncAccount=null)
         assertFalse(guest.syncAccount=="owner@example.test")
     }
+
+    @Test fun legacyNullVinIsRepairedWithoutLosingPendingEdits() {
+        val original=car().copy(vin="null",detailsDirty=true,notes="local change")
+        val repaired=repairLegacyVehicleVin(original)
+        assertEquals(original.copy(vin=""),repaired)
+        val valid=original.copy(vin="WVWZZZ1KZ6W123456")
+        assertEquals(valid,repairLegacyVehicleVin(valid))
+    }
 }
