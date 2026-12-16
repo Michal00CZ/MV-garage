@@ -35,6 +35,7 @@ jobs:
           bash -n deploy/install.sh
           bash -n deploy/mv-garage-deploy.sh
           bash -n deploy/mv-garage-release
+          python3 -m py_compile backend/scripts/dev_service_e2e.py
       - name: Reject escaped psql command and missing rollback
         shell: bash
         run: |

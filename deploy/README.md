@@ -84,3 +84,15 @@ This preview does not edit `main`, change `deployed-commit` or approve
 the migration tree for the automated release service. After review and
 integration testing, the normal gated release flow will reconcile state.
 Never run this script on a different host, branch or source commit.
+
+## Authenticated DEV API integration test
+
+After a successful isolated DEV preview, execute the reviewed Python script
+`backend/scripts/dev_service_e2e.py` **only on mv-docker-01** as root. The
+script checks the exact DEV image and database name, adds a random temporary
+DEV account, primary vehicle and 15-minute hashed session, makes authenticated
+GET/POST requests to `http://10.10.10.10:8080/service/catalog` and
+`/service/sync`, verifies prices/vehicle association/idempotent replay, then
+deletes all of its fixture data. It does not touch PROD or use an existing
+user's credentials. Any failure returns a nonzero exit code; if fixture
+cleanup fails, the unique account/vehicle IDs are printed for manual review.
