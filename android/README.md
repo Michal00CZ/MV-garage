@@ -7,16 +7,15 @@ Aplikaci lze používat i bez přihlášení a bez internetu.
 ## Spuštění a sestavení
 
 Otevři v Android Studiu složku `android/`. Požadováno Android SDK 35,
-JDK 17+ a Gradle 8.13 (CI používá JDK 17). Pokud lokální instalace obsahuje
-`gradlew.bat`, spusť:
+JDK 17+ a přiložený Gradle Wrapper 8.13 (CI používá JDK 17). Spusť:
 
 ```powershell
 cd android
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Pokud wrapper v repozitáři není, lze použít nainstalovaný Gradle 8.13:
-`gradle :app:testDebugUnitTest :app:assembleDebug`.
+Na Linuxu/macOS použij `./gradlew :app:testDebugUnitTest :app:assembleDebug`.
+Wrapper pochází z oficiálního Gradle v8.13.0 (Apache-2.0) a je součástí repozitáře.
 V Android Studiu zvol konfiguraci **app** a spusť na zařízení API 26+.
 
 ## Aktuální funkce

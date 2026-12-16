@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(id -un)" = mvgactions
-          sudo -n /usr/local/sbin/mv-garage-dev-release
+          sudo -n /usr/local/sbin/mv-garage-dev-release "$GITHUB_SHA"
       - name: Show deployment outcome
         if: always()
         shell: bash

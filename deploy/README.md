@@ -5,7 +5,7 @@ PROD: /opt/mvserver/mv-garage-api-prod, mv_garage_prod, mv_garage_prod_api, http
 Obě DB běží v mv-postgres-dev, ale jsou oddělené. Git checkout: /opt/mvserver/mv-garage, main. Tajemství jen v serverových .env.
 
 ## Standard
-Push na main spouští backend testy a kontrolu syntaxe, poté DEV release s autentizovaným E2E testem; PROD je explicitní GitHub Actions workflow Deploy MV Garage DEV and PROD s promote_prod=true po ověření DEV. Starší systemd timer může DEV nasadit nezávisle na CI, proto main aktualizuj až po kontrole testů. Root-owned hooky se jednorázově instalují z reviewed main, runner nemá obecné sudo. Migrace 001–013 jsou známý rozsah a release hooky kontrolují přesný schválený historický strom; nové SQL vyžaduje samostatnou kontrolu, zálohu a aktualizaci hooků. Každá PROD promotion vytváří novou ověřenou zálohu. Image rollback nevrací SQL.
+Push na main spouští backend testy a kontrolu syntaxe, poté DEV release s autentizovaným E2E testem; PROD je explicitní GitHub Actions workflow Deploy MV Garage DEV and PROD s promote_prod=true po ověření DEV. Po jednorázové rekonciliaci je starší nezávislý deploy timer vypnut; Git sync timer zůstává zapnutý. Workflow předává očekávaný SHA root hookům, takže zastaralý běh odmítne jiný HEAD. Root-owned hooky se jednorázově instalují z reviewed main, runner nemá obecné sudo. Migrace 001–013 jsou známý rozsah a release hooky kontrolují přesný schválený historický strom; nové SQL vyžaduje samostatnou kontrolu, zálohu a aktualizaci hooků. Každá PROD promotion vytváří novou ověřenou zálohu. Image rollback nevrací SQL.
 
 ## Jednorázová rekonciliace po 16.12.2026
 Oba kontejnery běží na efa7ef2. Android 0fda179. Migrační stromy jsou shodné. Po sjednocení main spusť na Debianu:
@@ -15,7 +15,7 @@ git fetch origin main
 git merge --ff-only origin/main
 sudo bash deploy/reconcile-release.sh
 ```
-Skript ověří server, čistý checkout, shodu backendu běžících image se zdroji, schéma, práva, zdraví a auth guard; zapíše skutečný stav a nainstaluje root-owned release hooky. Nevytváří nové image ani nerestartuje kontejnery. Pokud jakákoliv kontrola selže, nepřepisuj ručně metadata nasazení.
+Skript ověří server, čistý checkout, shodu backendu běžících image se zdroji, schéma, práva, zdraví a auth guard; zapíše skutečný stav a nainstaluje root-owned release hooky. Nevytváří nové image ani nerestartuje kontejnery; vypne starý nezávislý deploy timer, nikoli Git sync ani deploy service. Budoucí změny backendu nasazuje GitHub Actions po testech. Pokud jakákoliv kontrola selže, nepřepisuj ručně metadata nasazení.
 
 ## Ověření DEV
 ```bash

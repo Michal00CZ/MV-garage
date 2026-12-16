@@ -75,4 +75,9 @@ done
 bash "$REPO/deploy/install.sh"
 bash "$REPO/deploy/install-runner-dev-permissions.sh"
 bash "$REPO/deploy/install-runner-prod-permissions.sh"
+# The Git-sync timer stays active. Disable the old independent deployment
+# timer so only the checked GitHub release workflow starts the deploy service.
+if systemctl cat mv-garage-deploy.timer >/dev/null 2>&1; then
+  systemctl disable --now mv-garage-deploy.timer
+fi
 echo "RELEASE RECONCILIATION: PASS ($HEAD)"

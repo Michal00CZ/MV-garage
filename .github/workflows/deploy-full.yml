@@ -49,7 +49,7 @@ jobs:
           # Server Git-sync timer may lag behind a GitHub push.
           # Keep the guarded release hook; retry rather than bypassing its checks.
           for attempt in $(seq 1 18); do
-            if sudo -n /usr/local/sbin/mv-garage-dev-release; then
+            if sudo -n /usr/local/sbin/mv-garage-dev-release "$GITHUB_SHA"; then
               echo "DEV deployment completed"
               exit 0
             fi
@@ -73,7 +73,7 @@ jobs:
           set -euo pipefail
           test "$(id -un)" = mvgactions
           test "$GITHUB_REF" = refs/heads/main
-          sudo -n /usr/local/sbin/mv-garage-prod-release
+          sudo -n /usr/local/sbin/mv-garage-prod-release "$GITHUB_SHA"
           # An unauthenticated vehicle listing must be rejected by the live PROD API.
           code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://mvgarage-api.mvsoftware.cz/vehicles)
           test "$code" = 401 || { echo "Unexpected /vehicles response: $code" >&2; exit 1; }

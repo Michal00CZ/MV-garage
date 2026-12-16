@@ -14,6 +14,9 @@ git_repo() { /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" "$@"; }
 git_repo diff --quiet && git_repo diff --cached --quiet || { echo "Uncommitted changes"; exit 1; }
 git_repo fetch -q origin main
 HEAD=$(git_repo rev-parse HEAD)
+if [[ $# -gt 0 ]]; then
+  [[ $# == 1 && "$1" =~ ^[0-9a-f]{40}$ && "$1" == "$(git_repo rev-parse HEAD)" ]] || { echo "Release target SHA mismatch; wait for Git sync or start a new workflow"; exit 1; }
+fi
 [[ "$(git_repo rev-parse HEAD:database/migrations)" == "$(git_repo rev-parse 5d514fd50ec224104a86294d023d66834ceb7798:database/migrations)" ]] || { echo "Unreviewed migration tree; explicit migration release required" >&2; exit 1; }
 [[ "$HEAD" == "$(git_repo rev-parse origin/main)" ]] || { echo "Sync not current"; exit 1; }
 [[ -f "$PROD/.env" ]] || { echo "PROD .env not found"; exit 1; }

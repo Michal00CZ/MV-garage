@@ -23,14 +23,12 @@ Nativní Android aplikace pro správu osobních vozidel a jejich provozní histo
 | Průběžný Git a README | Historie commitů a tato dokumentace |
 
 ## Spuštění
-Android Studio: otevři složku `android/`, SDK 35, JDK 17, Gradle 8.13 (CI), zařízení API 26+. Výchozí API je `https://mvgarage-api.mvsoftware.cz`; přihlášení není podmínkou používání lokálních funkcí.
+Android Studio: otevři složku `android/`, SDK 35, JDK 17, Gradle Wrapper 8.13 (stejná verze jako CI), zařízení API 26+. Výchozí API je `https://mvgarage-api.mvsoftware.cz`; přihlášení není podmínkou používání lokálních funkcí.
 
 Windows PowerShell v kořeni repozitáře:
 ```powershell
 cd android
-# Pokud je lokálně dostupný Gradle wrapper:
 .\gradlew.bat :app:testDebugUnitTest :app:installDebug
-# Jinak použij Gradle 8.13 nebo Run v Android Studiu.
 ```
 Neodinstalovávej existující aplikaci při aktualizaci. Podrobnosti: [Android](android/README.md).
 

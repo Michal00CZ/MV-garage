@@ -34,7 +34,10 @@ else
 fi
 echo "Building or reusing: $NEW_IMAGE"
 if [[ "$NEW_IMAGE" != "$OLD_IMAGE" ]]; then
-/usr/bin/docker build -f "$STACK/Dockerfile" -t "$NEW_IMAGE" "$REPO"
+BUILD_DIR=$(mktemp -d /tmp/mv-garage-release.XXXXXX)
+trap 'rm -rf "$BUILD_DIR"' EXIT
+git_repo archive "$COMMIT" | tar -x -C "$BUILD_DIR"
+/usr/bin/docker build -f "$STACK/Dockerfile" -t "$NEW_IMAGE" "$BUILD_DIR"
 /usr/bin/docker run --rm --network none --entrypoint python "$NEW_IMAGE" -m compileall -q /app/app
 fi
 echo "Deploying: $NEW_IMAGE"

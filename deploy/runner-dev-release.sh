@@ -14,6 +14,9 @@ git_repo() { /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" "$@"; }
 [[ "$(git_repo branch --show-current)" == main ]] || { echo "Not on main"; exit 1; }
 git_repo diff --quiet && git_repo diff --cached --quiet || { echo "Dirty tracked tree"; exit 1; }
 git_repo fetch --quiet origin main
+if [[ $# -gt 0 ]]; then
+  [[ $# == 1 && "$1" =~ ^[0-9a-f]{40}$ && "$1" == "$(git_repo rev-parse HEAD)" ]] || { echo "Release target SHA mismatch; wait for Git sync or start a new workflow"; exit 1; }
+fi
 [[ "$(git_repo rev-parse HEAD)" == "$(git_repo rev-parse origin/main)" ]] || {
   echo "Git sync has not caught up; retry when main HEAD is synced"; exit 1;
 }
