@@ -30,6 +30,7 @@ jobs:
           bash -n deploy/runner-dev-release.sh
           bash -n deploy/runner-prod-release.sh
           bash -n deploy/preview-dev-service-013.sh
+          bash -n deploy/preview-prod-service-013.sh
           bash -n deploy/install-runner-dev-permissions.sh
           bash -n deploy/install-runner-prod-permissions.sh
           bash -n deploy/install.sh

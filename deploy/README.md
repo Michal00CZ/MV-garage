@@ -96,3 +96,19 @@ GET/POST requests to `http://10.10.10.10:8080/service/catalog` and
 deletes all of its fixture data. It does not touch PROD or use an existing
 user's credentials. Any failure returns a nonzero exit code; if fixture
 cleanup fails, the unique account/vehicle IDs are printed for manual review.
+
+## Isolated PROD promotion after DEV live E2E PASS
+
+The DEV live authenticated service API integration test completed on
+2026-12-16: catalog GET/POST/GET, event POST/GET, itemized prices,
+idempotent replay, fixture cleanup, and unchanged PROD image were verified.
+The reviewed `deploy/preview-prod-service-013.sh` one-off promotion validates
+the exact same tested DEV image and fixed server checkout, independently backs
+up PROD, migrates only `mv_garage_prod` if schema 013 is absent, verifies schema
+and narrow API grants, promotes the exact image to the PROD Compose API service,
+then checks public /health and unauthenticated service routes. On failure it
+attempts an old-image rollback but **does not automatically revert the
+transactionally committed database migration** (it is additive). It intentionally
+does not bypass normal deployment controls or mark a mismatched release state
+as approved. This script is to be executed only after operator review of the
+production update; no existing accounts or service records are deleted.
