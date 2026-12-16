@@ -45,8 +45,7 @@ může spustit instrumentační testy na Android emulátoru v GitHub Actions.
 
 ## Známé limity
 
-- Backendový `POST /vehicles/{id}/metadata` musí být nasazen dřív než bude
-  synchronizace offline změn metadat úspěšná na produkci.
+- Endpoint metadat je od 16.12.2026 nasazen na DEV i PROD; konflikt vyžaduje explicitní volbu.
 - Online konflikt nikdy nemá sám přepsat lokální změny. V detailu vozidla
   lze výslovně vybrat místní nebo serverovou verzi; pole se neslučují.
 - Dokumenty, připomínky, příjmy a výdaje mají v této verzi lokální evidenci;
@@ -90,4 +89,4 @@ Android 17 API 37 is published as SDK `platforms;android-37.0`, not `platforms;a
 - České znaky se v textových polích neztrácejí, lze je zadat i přes Gboard.
 - Lokální připomínka může být pouze km nebo pouze datum; opakovací intervaly jsou nezávislé. Prázdné upozornění bez obou spouštěčů je odmítnuté s jasnou hláškou.
 - Výpadek Cloudflare Tunnel zobrazuje české vysvětlení, nevydává HTML jako chybu aplikace a nemaže lokální data.
-- Skutečná registrace a ověřovací e-mail jsou BLOCKED, dokud veřejný endpoint /health nebude dostupný. Viz `docs/cloudflare-auth-outage.md`.
+- Veřejný /health je od 16.12.2026 dostupný; nové end-to-end ověření doručení OTP nebylo v tomto checkpointu doloženo. Viz `docs/cloudflare-auth-outage.md`.

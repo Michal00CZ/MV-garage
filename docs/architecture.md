@@ -1,50 +1,22 @@
-# MV Garage – architecture decision record 001
+# Architektura MV Garage – stav odevzdání
 
-## Goal
-Android school project: Kotlin + Jetpack Compose + ViewModel + Room, CameraX,
-WorkManager; can run without server. iOS next semester; later self-hosted backend
-(PostgreSQL plus HTTPS API) and MV Garage Office.
+```mermaid
+flowchart TD
+ UI[Jetpack Compose + Navigation] --> VM[GarageViewModel]
+ VM --> Repo[Repository / DAO]
+ Repo --> Room[(Room SQLite v13)]
+ UI --> Auth[AuthClient HTTPS]
+ Auth --> API[FastAPI]
+ API --> PG[(PostgreSQL 17 DEV / PROD)]
+ UI --> Camera[CameraX / ML Kit OCR]
+ VM --> Worker[WorkManager]
+ Worker --> Room
+```
 
-## Data ownership
-- Git holds code, SQL migrations and documentation, **not production data**.
-- Room is a local device database, **not** a second server shared by iOS.
-- The PostgreSQL schema here is future server schema; Room schema will be separately
-  implemented with matching stable UUIDs and domain semantics.
-- Server authentication, token storage, API access control, tenant isolation, sync
-  conflict resolution and payment verification are **not implemented yet**.
+Android je offline-first: UI čte Room; zápisy lokálních záznamů a jejich položek jsou transakční. Stabilní UUID identifikují záznamy, mapování vehicle_local_origins propojuje lokální a serverové ID. AuthClient ukládá relaci přes Android Keystore. Backend ověřuje bearer token, vlastníka a dostupnost vozidla; mobil nemá přímý přístup k PostgreSQL.
 
-## Plan rules
-- Free account: owner can interact ONLY with designated primary vehicle.
-- Other vehicles are visible as minimal locked/inactive entries; no details or writes.
-- On downgrade all invited drivers lose interaction access to **all** owner's
-  vehicles, including the primary car. Invitations/permissions/data remain stored.
-- Premium renewal restores eligibility; individual grants and invitation statuses
-  still apply. Revoked drivers do not regain access.
-- Owner sets primary vehicle while Premium; do not permit Free to cycle primary
-  vehicles to evade the limit. The database enforces at most one primary, but
-  assignment of one primary and plan transitions are backend responsibilities.
-- Driver fuel writes belong to the vehicle-wide ledger, not a private copy.
-  `FUEL_READ_OWN` vs `FUEL_READ_ALL` controls visibility. Later statistics must
-  not disclose other drivers' data through aggregation.
+Synchronizace má jeden mutex, izoluje chyby kategorií, kontroluje verze metadat (HTTP 409) a potvrzení servisních ID. Neznámá verze vyžaduje explicitní řešení konfliktu. Prázdné nullable texty se mapují na prázdný řetězec; engine/notes jsou NOT NULL. Serverové fuel/service zápisy jsou idempotentní append-only. Lokální editace se nepřenášejí pro nepodporované typy.
 
-## Critical security note
-`vehicle_effective_state` is only a **business-rule helper**, not authorization.
-Do NOT expose its rows or raw base tables to clients. Backend must check:
-identity, account status, ownership, vehicle state, active subscription, active
-membership and granular permission per action. Locked-card endpoint should
-return minimal public-to-member vehicle metadata, never histories/documents.
-Ensure row-level security or equivalent strictly enforced backend filtering.
+Databáze 001–013 modeluje účty, plány, vozidla, oprávnění, operace, servis, přílohy, relace, import, energii a katalog servisu. DEV a PROD mají oddělené DB/role. Budoucí Premium/Fleet, pozvánky, Office a iOS mají návrhové základy, ne kompletní uživatelský workflow. Free zachovává neaktivní vozidla bez interakce, řidiči po downgrade ztrácejí přístup; budoucí sdílený ledger vyžaduje důsledné serverové ověřování práv a testy. View není sama autorizační hranicí.
 
-## Future service notebook
-- `service_records` is the mobile-facing unified service history.
-- Manual record is authored by owner/authorized driver.
-- Office-issued record references a completed `work_order` and must be immutable
-  to owner except personal annotations; corrections use service-side audit.
-- Integrate by trusted API / event processing, not by granting mobile app direct
-  access to workshop order tables.
-
-## Deliberate omissions in first two migrations
-Actual fuel ledger, service history, invitations acceptance procedure, subscription
-billing, locking of vehicle-level historical details, business API, sync engine,
-RLS and Android app are not yet built. The SQL has been prepared but not run on a
-PostgreSQL server in this deliverable.
+Viz [synchronizace](accounts-sync.md), [backend](../backend/README.md), [nasazení](../deploy/README.md).

@@ -1,18 +1,5 @@
-# MV Garage – první fáze synchronizace vozidel
+# Synchronizace vozidel
 
-Tato změna nabízí **výslovný jednosměrný import** z lokální Room databáze do účtu na serveru. **Nejde zatím o obousměrnou synchronizaci.**
+GET /vehicles vrací serverové ID, local_id, metadata, dostupnost a version. POST /vehicles/import mapuje stabilní lokální UUID, POST /vehicles/primary vybírá primární vozidlo, GET/POST /vehicles/energy spravuje zdroje. POST /vehicles/{id}/metadata (také PATCH /vehicles/{id}) vyžaduje expected_version, autorizaci vlastníka a aktivní vozidlo. Opakování shodného zápisu je idempotentní; konflikt verze vrací 409. Room detailsDirty zachovává neodeslané změny; volba Ponechat místní / Přijmout server je explicitní. Neplatný VIN vrací 422, JSON null se nesmí stát textem "null". Engine a notes jsou NOT NULL a mohou být prázdné.
 
-- Android Profil → Přenést vozidla do účtu → potvrzení.
-- Přihlášení/registrace nikdy samy neposílají vozidla.
-- API: `GET /vehicles`, `POST /vehicles/import`; pouze bearer účet a jeho vozidla.
-- Import mapuje `(account_id, local_id UUID) -> server vehicle_id`; opakovaný požadavek je idempotentní a nepřepisuje serverové údaje.
-- Server v transakci zamyká účet a kontroluje tarif; Free = nejvýše jedno vozidlo, Premium = deset, Fleet dle kvóty.
-- Lokální Room databáze se po importu nemaže ani nepřepisuje.
-- Neimportuje se tankování, servis, výdaje ani přílohy. Editace již importovaných vozidel se neodesílají; stažení do jiného telefonu zatím není propojeno s Room.
-- Pokud účet již má jiné vozidlo, import na Free skončí HTTP 409. Nedochází ke sloučení podle VIN nebo SPZ.
-
-## Nasazení a testy
-
-**Nejdříve aplikovat migraci `011_vehicle_explicit_import.sql` do DEV databáze, až poté nasadit nový DEV backend.** GitHub deployment má úmyslnou závoru `approved-migrations-tree` a sám migraci nezapne. Po ověření DEV lze totéž samostatně udělat pro PROD a vydat PROD API. Dokud PROD nemá migraci i nový image, tlačítko Android importu na produkční URL nebude fungovat.
-
-Testovat společně: registrace -> OTP -> přihlášení -> vytvoření lokálního vozidla -> potvrzený import -> kontrola `GET /vehicles` -> stejný import podruhé bez duplikace -> odhlášení -> offline přístup k lokálním datům. Testy v CI nyní validují vstupy; integrační test s PostgreSQL a skutečný Android build zatím nebyly provedeny.
+Aktualizace 16.12.2026: autentizované metadata GET/POST/GET prošly na DEV, PROD health a auth guard prošly; Android po instalaci a restartu zobrazil Data synchronizována. Serverové mazání vozidla a plná delegace nejsou v rozsahu. Viz [testy](testing-and-acceptance.md).

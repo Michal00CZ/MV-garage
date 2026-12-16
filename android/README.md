@@ -1,4 +1,4 @@
-# MV Garage – Android prototyp
+# MV Garage – Android školní aplikace
 
 Nativní aplikace v Kotlinu: Jetpack Compose, Navigation Compose, ViewModel,
 Repository, Room (schéma v13), CameraX, Google ML Kit OCR a REST API (FastAPI).
@@ -49,11 +49,9 @@ o povolení při otevření CameraX náhledu; když není dostupná kamera, lze 
 obrázek z galerie. Fotografie jsou v privátním adresáři aplikace:
 `files/vehicle_photos` a `files/fuel_receipts`.
 
-## Další úkoly před školním odevzdáním
+## Stav odevzdání
 
-WorkManager upozornění, grafy a statistiky, dokumenty vozidla, rozsáhlejší
-automatické testy Room/migrací/UI a finální kontrola konzistence dokumentace.
-Produkční backend a iOS patří do samostatné rozvojové etapy.
+WorkManager, statistiky, dokumenty, Room/migrační a UI testy jsou implementovány. DEV i PROD backend jsou nasazeny; iOS je budoucí etapa. Viz [akceptace](../docs/release-acceptance.md).
 
 ## Nové funkce aktualizace 5–7
 
@@ -93,7 +91,7 @@ a dokončování připomínek i zobrazení přihlášených vozidel offline.
   **místní změny se neztrácejí**. Při souběžné úpravě na jiném zařízení aplikace uchová místní verzi a
   nabídne na detailu vozidla výslovnou volbu „Ponechat místní“ /
   „Přijmout server“. Nejde o sloučení jednotlivých polí.
-  Nový endpoint musí být nejprve nasazen na backend.
+  Endpoint je nasazen na DEV i PROD od 16.12.2026.
 - Jediný mutex serializuje synchronizaci při startu, návratu sítě, návratu
   z pozadí a po nových záznamech. Chyba jedné oblasti nezabrání přenosu
   ostatních. UUID záznamů pomáhají předcházet duplicitám.

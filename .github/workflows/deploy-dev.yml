@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mv-garage-dev-deploy
+  group: mv-garage-release
   cancel-in-progress: false
 
 jobs:

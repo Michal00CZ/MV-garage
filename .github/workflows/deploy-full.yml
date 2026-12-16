@@ -9,6 +9,12 @@ on:
       - 'deploy/**'
       - '.github/workflows/deploy-full.yml'
   workflow_dispatch:
+    inputs:
+      promote_prod:
+        description: 'Po úspěšném DEV testu výslovně povolit PROD promotion'
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -41,7 +47,10 @@ jobs:
           exit 1
 
   prod:
+    # Never promote to production on an ordinary push/merge.
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_prod == true
     needs: dev
+    environment: production
     runs-on: [self-hosted, linux, x64, mv-garage]
     timeout-minutes: 20
     steps:
@@ -50,6 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(id -un)" = mvgactions
+          test "$GITHUB_REF" = refs/heads/main
           sudo -n /usr/local/sbin/mv-garage-prod-release
           # An unauthenticated vehicle listing must be rejected by the live PROD API.
           code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://mvgarage-api.mvsoftware.cz/vehicles)

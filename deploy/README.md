@@ -1,44 +1,33 @@
-# MV Garage — standard DEV deployment
+# Nasazení MV Garage
 
-## Standard release (without SQL migration)
-Changes to `backend/` on `main` are synchronized by the existing server sync timer.
-The existing deploy timer builds the backend container, checks Python compilation,
-starts it, verifies `/health`, and attempts rollback to the previous image if
-the health check fails. No SSH interaction is required.
+DEV: /opt/mvserver/mv-garage-api, mv_garage_dev, mv_garage_api, http://10.10.10.10:8080/health.
+PROD: /opt/mvserver/mv-garage-api-prod, mv_garage_prod, mv_garage_prod_api, https://mvgarage-api.mvsoftware.cz/health.
+Obě DB běží v mv-postgres-dev, ale jsou oddělené. Git checkout: /opt/mvserver/mv-garage, main. Tajemství jen v serverových .env.
 
-## One-time installation of managed deploy scripts
-On mv-docker-01 after repo sync and after ensuring the current migration approval
-file exists and matches the manually tested database schema:
+## Standard
+Push na main spouští DEV release; PROD je explicitní GitHub Actions workflow Deploy MV Garage DEV and PROD s promote_prod=true po ověření DEV. Starší systemd timer může DEV nasadit nezávisle na CI, proto main aktualizuj až po kontrole testů. Root-owned hooky se jednorázově instalují z reviewed main, runner nemá obecné sudo. Migrace 001–013 jsou známý rozsah; nové SQL vyžaduje samostatnou kontrolu a zálohu. Image rollback nevrací SQL.
 
+## Jednorázová rekonciliace po 16.12.2026
+Oba kontejnery běží na efa7ef2. Android 0fda179. Migrační stromy jsou shodné. Po sjednocení main spusť na Debianu:
 ```bash
-sudo bash /opt/mvserver/mv-garage/deploy/install.sh
-sudo mv-garage-release status
-sudo systemctl enable --now mv-garage-deploy.timer
+cd /opt/mvserver/mv-garage
+git fetch origin main
+git merge --ff-only origin/main
+sudo bash deploy/reconcile-release.sh
 ```
+Skript ověří server, čistý checkout, shodu backendu běžících image se zdroji, schéma, práva, zdraví a auth guard; zapíše skutečný stav a nainstaluje root-owned release hooky. Nevytváří nové image ani nerestartuje kontejnery. Pokud jakákoliv kontrola selže, nepřepisuj ručně metadata nasazení.
 
-Scripts are installed root-owned (not executed from the writable checkout).
-Git reads run as mvadmin; Docker operations run as root. The installed script
-does not dynamically re-load itself when repo code changes: run the installer
-again for intentional deploy infrastructure upgrades.
+## Ověření DEV
+```bash
+sudo env MV_GARAGE_E2E_IMAGE="$(sudo docker inspect -f '{{.Config.Image}}' mv-garage-api-dev)" python3 backend/scripts/dev_service_e2e.py
+```
+Pouze DEV, test používá unikátní dočasný účet, vozidlo a session, kontroluje metadata, katalog, položkové ceny, replay a uklízí vlastní data. Před PROD ověř výstup. SQL smoke 013 je rollback-only. Staré preview skripty jsou historické a pevně vázané na starší revize; nepoužívej je pro běžný release.
 
-## SQL change (manual / approval required)
-Deployment stops when the hash of `database/migrations` differs from the
-approved version. This is deliberate. Steps:
-
-1. Review the SQL, make a restorable database backup and test restore.
-2. Apply pending migrations **once**, in order, using the migration DB role.
-3. Run related SQL regression tests and verify the target database/schema.
-4. On the server run `sudo mv-garage-release approve-migrations` and type
-   `APPLIED-AND-TESTED`; then `sudo mv-garage-release deploy`.
-5. Never approve SQL merely to make a failing deployment go away.
-
-This approval is an **operator attestation**, not proof that migrations ran.
-DB schema migrations have no automatic rollback. Keep external credentials only
-in `/opt/mvserver/mv-garage-api/.env`. No secrets belong in Git.
-
-## Notes
-The health check is a liveness check, not an end-to-end auth/database check.
-Build-time compileall is not a substitute for integration tests. CI runs
-Python unit tests on push; CI failures do not currently gate the server timer.
-For production add protected branches / mandatory CI, HTTPS, full DB migration
-ledger with checksums, canary/e2e tests and alerts before unattended migrations.
+## Diagnostika
+```bash
+sudo mv-garage-release status
+sudo docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+sudo docker logs --tail 100 mv-garage-api-dev
+sudo docker logs --tail 100 mv-garage-api-prod
+```
+Při 500 zkontroluj traceback a minimální práva; fuel_receipts potřebuje SELECT/INSERT/UPDATE kvůli SELECT FOR UPDATE. 422 je validační chyba, 409 konflikt metadat. Nevypisuj tajemství. Produkční zálohy jsou v /opt/mvserver/backups/mv-garage; test restore prováděj pouze na izolované DB.
