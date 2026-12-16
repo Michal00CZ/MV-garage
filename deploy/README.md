@@ -66,3 +66,21 @@ install the reviewed updates with
 and `sudo bash /opt/mvserver/mv-garage/deploy/install-runner-prod-permissions.sh`
 before launching the release. Never manually run
 `approve-migrations` before the SQL has actually been applied and verified.
+
+## Isolated DEV preview before merging migration 013
+
+The existing production database and container stay untouched. An operator
+with root access to `mv-docker-01` may run the reviewed
+`deploy/preview-dev-service-013.sh` from PR #6 while the server checkout
+remains on `main` at commit `5d514fd`. This one-off action checks the
+existing pre013 backup, makes another DEV backup, applies migration 013 only
+to `mv_garage_dev`, validates it with a rollback-only smoke test, grants
+minimal DEV service privileges, builds the checked-out main backend image,
+replaces only the DEV Compose service, checks /health and protected routes,
+and restores the old DEV image if a validation fails. Database schema changes
+are **not** automatically rolled back; the verified backup is retained.
+
+This preview does not edit `main`, change `deployed-commit` or approve
+the migration tree for the automated release service. After review and
+integration testing, the normal gated release flow will reconcile state.
+Never run this script on a different host, branch or source commit.
