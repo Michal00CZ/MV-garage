@@ -24,7 +24,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements-dev.txt
+      - run: PYTHONPATH=backend python -m pytest backend/tests -q
+      - run: |
+          for script in deploy/*.sh deploy/mv-garage-release; do bash -n "$script" || exit 1; done
   dev:
+    needs: checks
     runs-on: [self-hosted, linux, x64, mv-garage]
     timeout-minutes: 20
     steps:

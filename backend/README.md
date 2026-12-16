@@ -19,8 +19,8 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 SMTP a další konfigurace pouze přes lokální prostředí, viz [OTP](../docs/email-otp-rollout.md) a [deployment](../deploy/README.md). Nikdy necommituj tokeny, hesla ani dumpy.
 
 ## API
-- /health; /auth/register, /auth/verify-code, /auth/resend-verification, /auth/login, /auth/me, /auth/logout.
-- GET /vehicles, POST /vehicles/import, /vehicles/primary, /vehicles/{id}/metadata, GET/POST /vehicles/energy.
+- /health; /auth/register, /auth/verify-code, legacy /auth/verify-email, /auth/resend-verification, /auth/login, /auth/me, /auth/logout.
+- GET /vehicles, POST /vehicles/import, /vehicles/primary, /vehicles/{id}/metadata, GET/POST /vehicles/energy; GET /vehicles/{id}/drivers (owner listing only).
 - GET/POST /fuel/sync, POST /fuel/receipt, GET /fuel/receipts a /fuel/receipt/{id}.
 - GET/POST /service/catalog, GET/POST /service/sync.
 

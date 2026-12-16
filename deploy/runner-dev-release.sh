@@ -29,6 +29,7 @@ done <<< "$current_files"
 # Require that previous database migrations 001-010 were approved already, or 011 approved.
 approved=$(cat "$STACK/approved-migrations-tree" 2>/dev/null || true)
 current=$(git_repo rev-parse HEAD:database/migrations)
+[[ "$(git_repo rev-parse HEAD:database/migrations)" == "$(git_repo rev-parse 5d514fd50ec224104a86294d023d66834ceb7798:database/migrations)" ]] || { echo "Unreviewed migration tree; explicit migration release required" >&2; exit 1; }
 previous=$(git_repo rev-parse HEAD:database/migrations/010_auth_request_rate_limits.sql)
 [[ -n "$approved" ]] || { echo "No migration approval state"; exit 1; }
 # The existing DEV database is known to have 001..010; validate using the schema.
@@ -147,4 +148,11 @@ systemctl start mv-garage-deploy.service
 systemctl is-failed --quiet mv-garage-deploy.service && { echo "Deploy failed"; exit 1; }
 # Verify the newly deployed image actually exposes all service endpoints.
 docker exec mv-garage-api-dev python -c "from app.main import app; routes={(r.path,m) for r in app.routes for m in (r.methods or set())}; assert {('/vehicles/{vehicle_id}/metadata','POST'),('/service/catalog','GET'),('/service/catalog','POST'),('/service/sync','GET'),('/service/sync','POST')} <= routes"
-echo "DEV release task finished; inspect service journal for resulting revision"
+HEAD=$(git_repo rev-parse HEAD)
+[[ "$(cat "$STACK/deployed-commit")" == "$HEAD" ]] || { echo "DEV deployment state mismatch"; exit 1; }
+image=$(docker inspect -f '{{.Config.Image}}' mv-garage-api-dev)
+image_sha=${image#mv-garage-api:}
+[[ "$image_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+git_repo diff --quiet "$image_sha" "$HEAD" -- backend/app/ backend/requirements.txt || { echo "DEV backend differs from HEAD"; exit 1; }
+MV_GARAGE_E2E_IMAGE="$image" python3 "$REPO/backend/scripts/dev_service_e2e.py"
+echo "DEV release and authenticated E2E finished"

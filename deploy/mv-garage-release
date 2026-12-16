@@ -12,6 +12,11 @@ case "${1:-status}" in
     current=$(git_repo rev-parse HEAD:database/migrations)
     approved=$(cat "$STACK/approved-migrations-tree" 2>/dev/null || true)
     [[ -n "$approved" && "$approved" == "$current" ]] && echo OK || echo PENDING
+    for stack in "$STACK" /opt/mvserver/mv-garage-api-prod; do
+      printf '%s deployed: ' "$stack"; cat "$stack/deployed-commit" 2>/dev/null || echo unknown
+      printf '%s migration tree: ' "$stack"; cat "$stack/approved-migrations-tree" 2>/dev/null || echo unknown
+    done
+    /usr/bin/docker inspect -f '{{.Name}} {{.Config.Image}} {{.State.Running}}' mv-garage-api-dev mv-garage-api-prod
     /usr/bin/systemctl is-active "$SERVICE" || true
     ;;
   deploy)

@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   deploy-dev:
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, mv-garage]
     environment: development
     timeout-minutes: 20

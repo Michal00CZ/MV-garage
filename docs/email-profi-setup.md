@@ -1,5 +1,7 @@
 # MV Garage DEV — Email Profi SMTP
 
+> Konfigurační návod; aktuální schéma 001–013 a HTTPS jsou již nasazeny. Starší poznámky níže jsou historické; neopakuj aplikované migrace. Ověření doručitelnosti vyžaduje reálnou testovací schránku.
+
 Sender account: `noreply@mvsoftware.cz`, provider Seznam Email Profi.
 Do not put SMTP passwords in Git, issues, screenshots, or chat.
 The VM already has a running API container, Compose and external .env.
@@ -44,10 +46,9 @@ The VM already has a running API container, Compose and external .env.
 ## Security and limitations
 
 - Verify the target domain's SPF, DKIM and DMARC for Email Profi.
-- Registration currently requires HTTPS PUBLIC_VERIFY_URL. Since no verification
-  web handler is deployed yet, don't make up that URL.
+- Legacy verification links require a configured HTTPS PUBLIC_VERIFY_URL; current Android uses OTP.
 - Do not expose HTTP API to the internet. Add HTTPS reverse proxy and a
   verification UI before end-to-end registration tests.
 - API still needs password reset, edge rate limiting and integration tests.
-- Database migrations 001–008 are installed; do not reapply automatically.
+- Database migrations 001–013 are installed on existing DEV/PROD; do not reapply automatically.
 - Backend changes to main may auto-deploy on the server.

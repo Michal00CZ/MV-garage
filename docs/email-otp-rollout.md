@@ -1,4 +1,6 @@
-# MV Garage OTP — řízené zavedení na DEV serveru
+# MV Garage OTP — historický postup migrace 009
+
+> Historický záznam zavedení OTP, nikoli aktuální deployment návod. Migrace 009 je součástí 001–013, Android používá OTP a veřejné HTTPS API běží. Aktuální provoz: [deployment](../deploy/README.md). Nový živý test doručitelnosti OTP zatím není v aktuálním checkpointu doložen.
 
 **NEMERGEOVAT do main před instalací 009.** Branch:
 `feature/email-otp-verification`. Automatický backend deployment může

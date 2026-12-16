@@ -5,7 +5,7 @@ PROD: /opt/mvserver/mv-garage-api-prod, mv_garage_prod, mv_garage_prod_api, http
 Obě DB běží v mv-postgres-dev, ale jsou oddělené. Git checkout: /opt/mvserver/mv-garage, main. Tajemství jen v serverových .env.
 
 ## Standard
-Push na main spouští DEV release; PROD je explicitní GitHub Actions workflow Deploy MV Garage DEV and PROD s promote_prod=true po ověření DEV. Starší systemd timer může DEV nasadit nezávisle na CI, proto main aktualizuj až po kontrole testů. Root-owned hooky se jednorázově instalují z reviewed main, runner nemá obecné sudo. Migrace 001–013 jsou známý rozsah; nové SQL vyžaduje samostatnou kontrolu a zálohu. Image rollback nevrací SQL.
+Push na main spouští backend testy a kontrolu syntaxe, poté DEV release s autentizovaným E2E testem; PROD je explicitní GitHub Actions workflow Deploy MV Garage DEV and PROD s promote_prod=true po ověření DEV. Starší systemd timer může DEV nasadit nezávisle na CI, proto main aktualizuj až po kontrole testů. Root-owned hooky se jednorázově instalují z reviewed main, runner nemá obecné sudo. Migrace 001–013 jsou známý rozsah a release hooky kontrolují přesný schválený historický strom; nové SQL vyžaduje samostatnou kontrolu, zálohu a aktualizaci hooků. Každá PROD promotion vytváří novou ověřenou zálohu. Image rollback nevrací SQL.
 
 ## Jednorázová rekonciliace po 16.12.2026
 Oba kontejnery běží na efa7ef2. Android 0fda179. Migrační stromy jsou shodné. Po sjednocení main spusť na Debianu:

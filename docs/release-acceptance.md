@@ -19,3 +19,8 @@ Předchozí chyby: chybějící UPDATE grant fuel_receipts; zastaralé API bez m
 
 ## Zbývající ověření
 Finální sjednocená revize a release hooky musí projít CI a provozní rekonciliací. Ruční matice v testing-and-acceptance.md je plán, nikoli automaticky splněný protokol: fyzický telefon, kompletní offline/reconnect scénáře, dvě zařízení, skutečná SMTP doručitelnost a kompletní UX. Neprohlašujeme 100 % všech budoucích komerčních funkcí ani garantované hodnocení A.
+
+## Při předání vyučujícímu
+- Předat URL repozitáře a zajistit oprávnění k jeho čtení; neposkytovat serverová přihlašovací data.
+- Při demonstraci: start bez sítě, vozidlo, tankování a CameraX/OCR, servis s položkami, statistika, dokument a připomínka. Ukázat obnovu dat po restartu.
+- Hodnoticí úroveň A je cíl návrhu (reálný prototyp s kombinací funkcí); samotné splnění povinného minima a rozšíření nelze zaměnit za rozhodnutí vyučujícího.

@@ -14,6 +14,7 @@ git_repo() { /usr/sbin/runuser -u mvadmin -- /usr/bin/git -C "$REPO" "$@"; }
 git_repo diff --quiet && git_repo diff --cached --quiet || { echo "Uncommitted changes"; exit 1; }
 git_repo fetch -q origin main
 HEAD=$(git_repo rev-parse HEAD)
+[[ "$(git_repo rev-parse HEAD:database/migrations)" == "$(git_repo rev-parse 5d514fd50ec224104a86294d023d66834ceb7798:database/migrations)" ]] || { echo "Unreviewed migration tree; explicit migration release required" >&2; exit 1; }
 [[ "$HEAD" == "$(git_repo rev-parse origin/main)" ]] || { echo "Sync not current"; exit 1; }
 [[ -f "$PROD/.env" ]] || { echo "PROD .env not found"; exit 1; }
 COMPOSE_FILE=""
@@ -176,6 +177,15 @@ service_access=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvp
   has_table_privilege('mv_garage_prod_api','public.service_record_action_parts','SELECT') AND
   has_table_privilege('mv_garage_prod_api','public.service_record_action_parts','INSERT')")
 [[ "$service_access" == t ]] || { echo "PROD service API grants incomplete" >&2; exit 1; }
+
+# Fresh backup before changing the production API, including code-only releases.
+umask 077
+install -d -m 700 /opt/mvserver/backups/mv-garage
+release_backup=$(mktemp /opt/mvserver/backups/mv-garage/prod-release-XXXXXXXX.dump)
+docker exec mv-postgres-dev pg_dump -U mvpostgres -d "$DB" -Fc > "$release_backup"
+test -s "$release_backup"
+docker exec -i mv-postgres-dev pg_restore --list < "$release_backup" >/dev/null
+echo "PROD backup verified: $release_backup"
 
 # Deploy with the same tested image; never rebuild a different artifact for PROD.
 OLD_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")

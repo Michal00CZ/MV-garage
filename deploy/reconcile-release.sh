@@ -36,6 +36,9 @@ for env in dev prod; do
     to_regclass('public.service_custom_actions') IS NOT NULL AND
     to_regclass('public.service_record_actions') IS NOT NULL AND
     to_regclass('public.service_record_action_parts') IS NOT NULL AND
+    has_table_privilege('$role','public.vehicle_local_origins','SELECT') AND has_table_privilege('$role','public.vehicle_local_origins','INSERT') AND
+    has_table_privilege('$role','public.vehicle_energy_sources','SELECT') AND has_table_privilege('$role','public.vehicle_energy_sources','INSERT') AND has_table_privilege('$role','public.vehicle_energy_sources','UPDATE') AND
+    has_table_privilege('$role','public.fuel_entries','SELECT') AND has_table_privilege('$role','public.fuel_entries','INSERT') AND
     has_table_privilege('$role','public.vehicles','SELECT') AND has_table_privilege('$role','public.vehicles','UPDATE') AND
     has_table_privilege('$role','public.fuel_receipts','SELECT') AND has_table_privilege('$role','public.fuel_receipts','INSERT') AND has_table_privilege('$role','public.fuel_receipts','UPDATE') AND
     has_table_privilege('$role','public.service_custom_actions','SELECT') AND has_table_privilege('$role','public.service_custom_actions','INSERT') AND has_table_privilege('$role','public.service_custom_actions','UPDATE') AND
