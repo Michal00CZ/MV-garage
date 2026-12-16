@@ -205,7 +205,11 @@ if [[ "$ok" != 1 ]]; then
   exit 1
 fi
 # Do not mark the release as successful if service routes are missing.
-docker exec "$CONTAINER" python -c "from app.main import app; routes={(r.path,m) for r in app.routes for m in (r.methods or set())}; assert {('/service/catalog','GET'),('/service/catalog','POST'),('/service/sync','GET'),('/service/sync','POST')} <= routes"
+if ! docker exec "$CONTAINER" python -c "from app.main import app; routes={(r.path,m) for r in app.routes for m in (r.methods or set())}; assert {('/service/catalog','GET'),('/service/catalog','POST'),('/service/sync','GET'),('/service/sync','POST')} <= routes"; then
+  echo "PROD service routes missing; attempting image rollback" >&2
+  MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps "$service" || true
+  exit 1
+fi
 # Persist only after the health check passes.
 sed -i '/^MV_GARAGE_IMAGE=/d' "$PROD/.env"
 printf 'MV_GARAGE_IMAGE=%s\n' "$DEV_IMAGE" >> "$PROD/.env"

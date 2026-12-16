@@ -55,10 +55,11 @@ PROD promotion requires the verified DEV image and 013 schema, makes a
 separate PROD backup, applies 013 and verifies its schema and grants before
 promoting exactly that DEV image. An image rollback does not roll back SQL.
 
-**Deployment safety:** `.github/workflows/deploy-full.yml` automatically
-promotes PROD after DEV succeeds on `main`. Do not merge this PR into
-`main` until the operator explicitly approves the migration and PROD
-promotion; there is no separate human gate in the existing workflow.
+**Deployment safety:** `.github/workflows/deploy-full.yml` deploys DEV
+after push to `main`, but PROD is now an explicit manual workflow dispatch
+with the boolean `promote_prod=true` following operator validation. Do not
+promote PROD until DEV regression checks, endpoint tests and the PROD backup
+plan are confirmed. Merge only after reviewing the release hooks.
 The server uses root-owned installed release hooks. After checkout sync,
 install the reviewed updates with
 `sudo bash /opt/mvserver/mv-garage/deploy/install-runner-dev-permissions.sh`

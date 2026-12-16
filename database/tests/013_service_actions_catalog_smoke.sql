@@ -1,5 +1,5 @@
 -- Run after migration 013. Every test fixture is rolled back.
-\\set ON_ERROR_STOP on
+\set ON_ERROR_STOP on
 BEGIN;
 DO $$
 DECLARE

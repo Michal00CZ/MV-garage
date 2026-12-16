@@ -9,6 +9,12 @@ on:
       - 'deploy/**'
       - '.github/workflows/deploy-full.yml'
   workflow_dispatch:
+    inputs:
+      promote_prod:
+        description: 'Po úspěšném DEV testu výslovně povolit PROD promotion'
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +47,8 @@ jobs:
           exit 1
 
   prod:
+    # Never promote to production on an ordinary push/merge.
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_prod == true
     needs: dev
     runs-on: [self-hosted, linux, x64, mv-garage]
     timeout-minutes: 20
