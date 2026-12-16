@@ -42,3 +42,26 @@ Build-time compileall is not a substitute for integration tests. CI runs
 Python unit tests on push; CI failures do not currently gate the server timer.
 For production add protected branches / mandatory CI, HTTPS, full DB migration
 ledger with checksums, canary/e2e tests and alerts before unattended migrations.
+
+## Service synchronization migration 013
+
+Android service synchronization requires `GET/POST /service/catalog` and
+`GET/POST /service/sync`. A 404 on these paths indicates an outdated API image.
+The DEV release hook now accepts only known migrations up to 013; it checks
+the existing 011/012 schema, backs up DEV, applies 013 transactionally, runs
+a rollback-only SQL smoke test, verifies both workshop-protection triggers,
+and grants the service API role only the required table privileges.
+PROD promotion requires the verified DEV image and 013 schema, makes a
+separate PROD backup, applies 013 and verifies its schema and grants before
+promoting exactly that DEV image. An image rollback does not roll back SQL.
+
+**Deployment safety:** `.github/workflows/deploy-full.yml` automatically
+promotes PROD after DEV succeeds on `main`. Do not merge this PR into
+`main` until the operator explicitly approves the migration and PROD
+promotion; there is no separate human gate in the existing workflow.
+The server uses root-owned installed release hooks. After checkout sync,
+install the reviewed updates with
+`sudo bash /opt/mvserver/mv-garage/deploy/install-runner-dev-permissions.sh`
+and `sudo bash /opt/mvserver/mv-garage/deploy/install-runner-prod-permissions.sh`
+before launching the release. Never manually run
+`approve-migrations` before the SQL has actually been applied and verified.

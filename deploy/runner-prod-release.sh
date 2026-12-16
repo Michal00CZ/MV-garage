@@ -57,8 +57,8 @@ project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"
 [[ "$service" != "<no value>" && "$project" != "<no value>" && -n "$service" && -n "$project" ]] || {
  echo "PROD container not managed by Compose; manual configuration verification required"; exit 1;
 }
-# Fail if any future migration appears: this release supports up to 012 only.
-[[ "$(git_repo ls-tree -r --name-only HEAD database/migrations | tail -n 1)" ==  "database/migrations/012_energy_fueling_receipts.sql" ]] || {
+# Fail if any future migration appears: this release supports up to 013 only.
+[[ "$(git_repo ls-tree -r --name-only HEAD database/migrations | tail -n 1)" ==  "database/migrations/013_service_actions_catalog.sql" ]] || {
  echo "New or unexpected migrations; inspect first"; exit 1;
 }
 existing=$(docker exec mv-postgres-dev psql -XAt -U mvpostgres -d "$DB" -c  "SELECT to_regclass('public.auth_request_rate_limits') IS NOT NULL")
@@ -115,6 +115,65 @@ SELECT
   has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'SELECT') AND
   has_table_privilege('mv_garage_prod_api', 'public.vehicle_local_origins', 'INSERT') AS permissions_ok;
 SQL
+# Do not promote until DEV has both schema 013 and all service API methods.
+DB=mv_garage_dev
+service_schema=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
+  (to_regclass('public.service_custom_actions') IS NOT NULL) AND
+  (to_regclass('public.service_record_actions') IS NOT NULL) AND
+  (to_regclass('public.service_record_action_parts') IS NOT NULL) AND
+  EXISTS(SELECT 1 FROM information_schema.columns WHERE
+    table_schema='public' AND table_name='service_records' AND column_name='place') AND
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.service_record_actions'::regclass
+    AND tgname='guard_service_actions_workshop' AND NOT tgisinternal) AND
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.service_record_action_parts'::regclass
+    AND tgname='guard_service_parts_workshop' AND NOT tgisinternal)")
+[[ "$service_schema" == t ]] || { echo "DEV service schema 013 incomplete" >&2; exit 1; }
+DB=mv_garage_prod
+docker exec mv-garage-api-dev python -c "from app.main import app; routes={(r.path,m) for r in app.routes for m in (r.methods or set())}; assert {('/service/catalog','GET'),('/service/catalog','POST'),('/service/sync','GET'),('/service/sync','POST')} <= routes"
+
+# Make a separate PROD backup and apply 013 only when all new tables are absent.
+service_state=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
+  (to_regclass('public.service_custom_actions') IS NOT NULL)::int::text ||
+  (to_regclass('public.service_record_actions') IS NOT NULL)::int::text ||
+  (to_regclass('public.service_record_action_parts') IS NOT NULL)::int::text")
+if [[ "$service_state" == 000 ]]; then
+  path=/opt/mvserver/backups/mv-garage/prod-service-$(date -u +%Y%m%dT%H%M%SZ).dump
+  install -d -m 700 /opt/mvserver/backups/mv-garage
+  docker exec mv-postgres-dev pg_dump -U mvpostgres -d "$DB" -Fc > "$path"
+  test -s "$path"
+  docker exec -i mv-postgres-dev pg_restore --list < "$path" >/dev/null
+  chmod 600 "$path"
+  echo "Verified PROD service backup: $path"
+  docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" < "$REPO/database/migrations/013_service_actions_catalog.sql"
+elif [[ "$service_state" != 111 ]]; then
+  echo "Partial PROD service schema detected ($service_state); refusing deployment" >&2
+  exit 1
+fi
+service_schema=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
+  (to_regclass('public.service_custom_actions') IS NOT NULL) AND
+  (to_regclass('public.service_record_actions') IS NOT NULL) AND
+  (to_regclass('public.service_record_action_parts') IS NOT NULL) AND
+  EXISTS(SELECT 1 FROM information_schema.columns WHERE
+    table_schema='public' AND table_name='service_records' AND column_name='place') AND
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.service_record_actions'::regclass
+    AND tgname='guard_service_actions_workshop' AND NOT tgisinternal) AND
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.service_record_action_parts'::regclass
+    AND tgname='guard_service_parts_workshop' AND NOT tgisinternal)")
+[[ "$service_schema" == t ]] || { echo "PROD service schema 013 incomplete" >&2; exit 1; }
+docker exec -i mv-postgres-dev psql -X -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" <<'SQL'
+GRANT SELECT, INSERT, UPDATE ON public.service_custom_actions TO mv_garage_prod_api;
+GRANT SELECT, INSERT ON public.service_record_actions, public.service_record_action_parts TO mv_garage_prod_api;
+SQL
+service_access=$(docker exec mv-postgres-dev psql -XAt -v ON_ERROR_STOP=1 -U mvpostgres -d "$DB" -c "SELECT
+  has_table_privilege('mv_garage_prod_api','public.service_custom_actions','SELECT') AND
+  has_table_privilege('mv_garage_prod_api','public.service_custom_actions','INSERT') AND
+  has_table_privilege('mv_garage_prod_api','public.service_custom_actions','UPDATE') AND
+  has_table_privilege('mv_garage_prod_api','public.service_record_actions','SELECT') AND
+  has_table_privilege('mv_garage_prod_api','public.service_record_actions','INSERT') AND
+  has_table_privilege('mv_garage_prod_api','public.service_record_action_parts','SELECT') AND
+  has_table_privilege('mv_garage_prod_api','public.service_record_action_parts','INSERT')")
+[[ "$service_access" == t ]] || { echo "PROD service API grants incomplete" >&2; exit 1; }
+
 # Deploy with the same tested image; never rebuild a different artifact for PROD.
 OLD_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")
 echo "Switching PROD from $OLD_IMAGE to $DEV_IMAGE"
@@ -145,6 +204,8 @@ if [[ "$ok" != 1 ]]; then
   MV_GARAGE_IMAGE="$OLD_IMAGE" docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps "$service" || true
   exit 1
 fi
+# Do not mark the release as successful if service routes are missing.
+docker exec "$CONTAINER" python -c "from app.main import app; routes={(r.path,m) for r in app.routes for m in (r.methods or set())}; assert {('/service/catalog','GET'),('/service/catalog','POST'),('/service/sync','GET'),('/service/sync','POST')} <= routes"
 # Persist only after the health check passes.
 sed -i '/^MV_GARAGE_IMAGE=/d' "$PROD/.env"
 printf 'MV_GARAGE_IMAGE=%s\n' "$DEV_IMAGE" >> "$PROD/.env"
