@@ -28,7 +28,7 @@ jobs:
           gradle-version: "8.13"
       - name: Compile Android application
         working-directory: android
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         id: upload_apk
         continue-on-error: true
